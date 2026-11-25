@@ -3,3 +3,19 @@
 - [ ] Verify live signed-in tab loads — blocked because the external project's preview login is not available in the sandbox.
 - [x] Add page-matched seasonal camp forms to the CMS list, with default-prefilled editors and an Add Camp Form action.
 - [ ] Verify camp-form editing and persistence with a signed-in CMS user — external preview auth unavailable in the sandbox.
+- [x] Add editable parent contacts and atomic registration/finance snapshot syncing.
+- [x] Add safe child reassignment with explicit staff-payment allocation and retained attendance.
+- [x] Test correction/splitting rules (18 passing SQL/validation tests) and desktop/small-screen dialog flows with fixtures.
+- [ ] Activate and verify live parent corrections/splits — blocked until the existing hosted database receives supabase/legacy-sql/20261124_parent_corrections.sql and a staff session is available.
+- [x] Add reviewed, child-scoped bulk parent corrections; SQL safeguards and desktop/mobile fixture flows verified.
+- [ ] Activate and verify live bulk corrections — requires applying supabase/legacy-sql/20261124_bulk_parent_corrections.sql after the original correction update, and an available staff session.
+- [x] Extend reviewed bulk corrections to sibling bookings; 32 safety tests pass and desktop/mobile review/save flows pass with test records.
+- [ ] Activate multi-child bulk corrections — apply supabase/legacy-sql/20261124_multi_child_parent_corrections.sql after both earlier parent correction updates; live persistence requires an available staff session.
+- [x] Make Homeschooling and Little Explorers strictly Admin Calendar-driven, with daily expiry and no saved-date fallback.
+- [x] Replace the inner date scrollbar in both programs with four initial weeks and “Show more dates,” keeping selected later weeks visible.
+- [x] Test expandable dates and selection retention while preserving existing camp controls — 17 date-rule tests and targeted lint pass; both forms pass desktop, 880×495, and mobile fixture checks for expansion/collapse, selected-week visibility, unchanged totals, and independent children; automatic build checks pass.
+- [x] Test date rules, expiry, and both forms with multi-week schedules on desktop and mobile — 12 rule tests pass; browser fixtures verify selection, price readback, withdrawn sessions, and automatic Kenya-midnight expiry; automatic build checks pass.
+- [ ] Verify real staff-calendar publishing into both public forms — blocked by the external project's unavailable staff session; no live calendar data was modified.
+- [x] Add filtered Select All / Deselect Shown to the parent correction dialog, retaining the current booking and disclosing hidden selections.
+- [x] Verify filtered bulk corrections — 44 correction/selection safety tests, targeted lint and automatic build checks pass; desktop, 895×495 and mobile test-booking flows verify selection, deselection, save/readback and reset without changing customer records.
+- [ ] Verify filtered bulk correction in the live staff dialog — /admin is signed out and the external app session cannot be supplied by the sandbox; no new SQL is needed for these selection controls.

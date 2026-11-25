@@ -22,7 +22,7 @@ import { RefundPolicyDialog } from './RefundPolicyDialog';
 import { ParticipationConsentDialog } from './ParticipationConsentDialog';
 import { PaymentGatewayPlaceholder } from '@/components/camp/PaymentGatewayPlaceholder';
 import { QRCodeDownloadModal } from '@/components/camp/QRCodeDownloadModal';
-import SimpleDateSelector from './SimpleDateSelector';
+import { DateSelector } from './DateSelector';
 import { campRegistrationService } from '@/services/campRegistrationService';
 import { qrCodeService } from '@/services/qrCodeService';
 import { leadsService } from '@/services/leadsService';
@@ -34,6 +34,7 @@ import { useCampDatesForLocation } from '@/hooks/useCampDatesForLocation';
 import DynamicMedia from '@/components/content/DynamicMedia';
 import { performSecurityChecks, recordSubmission } from '@/services/formSecurityService';
 import { LocationSelector } from './LocationSelector';
+import { retainAvailableDates, upcomingDates } from '@/utils/publishedProgramDates';
 
 // Child schema for multiple children support with simple date selection
 const childSchema = z.object({
@@ -72,10 +73,11 @@ const LittleForestProgram = () => {
   const [registrationResult, setRegistrationResult] = useState<CampRegistration | null>(null);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [selectedLocation, setSelectedLocation] = useState('');
-  const { dates: locationScopedDates } = useCampDatesForLocation(
+  const { dates: locationScopedDates, isLoading: datesLoading } = useCampDatesForLocation(
     'little-forest',
     selectedLocation,
-    config?.availableDates
+    [],
+    { calendarOnly: true }
   );
 
   // Set default location
@@ -90,6 +92,7 @@ const LittleForestProgram = () => {
     handleSubmit,
     setValue,
     watch,
+    getValues,
     control,
     reset,
     formState: { errors, isSubmitting },
@@ -113,6 +116,18 @@ const LittleForestProgram = () => {
 
   const watchChildren = watch('children');
   const watchConsent = watch('consent');
+
+  // Expired or withdrawn dates must not remain selected or charged.
+  useEffect(() => {
+    getValues('children').forEach((child, index) => {
+      const selected = child.selectedDates || [];
+      const future = upcomingDates(selected);
+      const retained = datesLoading ? future : retainAvailableDates(future, locationScopedDates);
+      if (retained.length !== selected.length) {
+        setValue(`children.${index}.selectedDates`, retained, { shouldValidate: true, shouldDirty: true });
+      }
+    });
+  }, [locationScopedDates, datesLoading, getValues, setValue]);
 
   // Benefits dialog for non-signed-in users
   useEffect(() => {
@@ -164,6 +179,12 @@ const LittleForestProgram = () => {
   };
 
   const onSubmit = async (data: LittleForestFormData) => {
+    if (datesLoading || data.children.some((child) =>
+      retainAvailableDates(child.selectedDates, upcomingDates(locationScopedDates)).length !== child.selectedDates.length
+    )) {
+      toast.error('Session dates have changed or are still loading. Please check your selected dates.');
+      return;
+    }
     // Security checks: prevent duplicates and rate limiting
     const securityCheck = await performSecurityChecks(data, 'little-forest');
     if (!securityCheck.allowed) {
@@ -551,21 +572,25 @@ const LittleForestProgram = () => {
                       )}
                     </div>
 
-                    {/* SimpleDateSelector Component */}
+                    {/* Camp-style session dates */}
                     <div>
-                      {locationScopedDates.length === 0 ? (
+                      {datesLoading ? (
+                        <p role="status" className="text-sm text-muted-foreground">Loading session dates…</p>
+                      ) : locationScopedDates.length === 0 ? (
                         <div className="rounded-lg border border-dashed border-muted-foreground/30 bg-muted/30 p-4 text-sm text-muted-foreground">
                           {selectedLocation
                             ? `${selectedLocation} dates for Little Forest are not yet published. Please check back soon or pick another location.`
                             : 'No upcoming Little Forest dates have been published yet.'}
                         </div>
                       ) : (
-                        <SimpleDateSelector
+                        <DateSelector
                           availableDates={locationScopedDates}
                           selectedDates={watchChildren[index]?.selectedDates || []}
                           onDatesChange={(dates) => handleDatesChange(index, dates)}
-                          sessionRate={config.pricing.sessionRate}
+                          flatRate={config.pricing.sessionRate}
                           currency={config.pricing.currency}
+                          label="Select Session Dates"
+                          initialVisibleWeeks={4}
                         />
                       )}
                       {errors.children?.[index]?.selectedDates && (

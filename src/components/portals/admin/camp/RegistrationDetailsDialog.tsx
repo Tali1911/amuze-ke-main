@@ -16,10 +16,12 @@ import { Separator } from '@/components/ui/separator';
 import { CampRegistration } from '@/types/campRegistration';
 import { campRegistrationService } from '@/services/campRegistrationService';
 import { toast } from 'sonner';
-import { Save, User, Mail, Phone, Calendar, DollarSign, FileText, ShieldCheck, ShieldX, Printer } from 'lucide-react';
+import { Save, User, Split, Calendar, DollarSign, FileText, ShieldCheck, ShieldX, Printer } from 'lucide-react';
 import { formatShortDate } from '@/utils/dateMapper';
 import { printCampReceipt } from '@/utils/printReceipt';
 import { resolveCampAmountPaid } from '@/utils/campPayment';
+import { ParentDetailsEditor } from './ParentDetailsEditor';
+import { SplitChildDialog } from './SplitChildDialog';
 
 interface RegistrationDetailsDialogProps {
   open: boolean;
@@ -38,9 +40,13 @@ const derivePaymentStatus = (amountPaid: number, totalAmount: number): 'unpaid' 
 export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps> = ({
   open,
   onOpenChange,
-  registration,
+  registration: suppliedRegistration,
   onUpdate,
 }) => {
+  const [registration, setRegistration] = useState(suppliedRegistration);
+  const [splitChildIndex, setSplitChildIndex] = useState<number | null>(null);
+  useEffect(() => { setRegistration(suppliedRegistration); setSplitChildIndex(null); }, [suppliedRegistration, open]);
+  const handleParentUpdated = (updated: CampRegistration) => { setRegistration(updated); onUpdate(); };
   const [editing, setEditing] = useState(false);
   const [amountPaid, setAmountPaid] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<CampRegistration['payment_method'] | ''>(
@@ -274,30 +280,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
               <User className="h-5 w-5" />
               Parent Information
             </h3>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label className="text-muted-foreground">Name</Label>
-                <p className="font-medium">{registration.parent_name}</p>
-              </div>
-              <div>
-                <Label className="text-muted-foreground">Email</Label>
-                <p className="font-medium flex items-center gap-2">
-                  <Mail className="h-4 w-4" />
-                  {registration.email}
-                </p>
-              </div>
-              <div>
-                <Label className="text-muted-foreground">Phone</Label>
-                <p className="font-medium flex items-center gap-2">
-                  <Phone className="h-4 w-4" />
-                  {registration.phone}
-                </p>
-              </div>
-              <div>
-                <Label className="text-muted-foreground">Camp Type</Label>
-                <p className="font-medium capitalize">{registration.camp_type.replace('-', ' ')}</p>
-              </div>
-            </div>
+            <ParentDetailsEditor registration={registration} onUpdated={handleParentUpdated} disabled={editing || saving} />
           </div>
 
           <Separator />
@@ -328,6 +311,11 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                       <h4 className="font-medium">{child.childName}</h4>
                       <Badge>{child.ageRange}</Badge>
                     </div>
+                    {!editing && registration.children.length > 1 && (
+                      <Button variant="outline" size="sm" disabled={saving || loadingPayment} onClick={() => setSplitChildIndex(index)}>
+                        <Split className="h-4 w-4 mr-2" />Reassign Child
+                      </Button>
+                    )}
 
                     {editing && !isFlatRateCamp && child.activityType !== 'archery' && dates.length > 0 ? (
                       <div className="space-y-2">
@@ -374,7 +362,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                       <div className="grid grid-cols-2 gap-2 text-sm">
                         <div>
                           <span className="text-muted-foreground">Days: </span>
-                          {child.selectedDays.map((day, idx) => {
+                          {(child.selectedDays || []).map((day, idx) => {
                             const dateStr = child.selectedDates?.[idx];
                             return dateStr
                               ? `${day} (${formatShortDate(dateStr)})`
@@ -385,7 +373,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                           <span className="text-muted-foreground">Sessions: </span>
                           {Array.isArray(child.selectedSessions)
                             ? child.selectedSessions.join(', ')
-                            : Object.entries(child.selectedSessions as Record<string, 'half' | 'full'>)
+                            : Object.entries((child.selectedSessions || {}) as Record<string, 'half' | 'full'>)
                                 .map(([date, session]) => `${formatShortDate(date)}: ${session}`)
                                 .join(', ')
                           }
@@ -730,6 +718,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
             </div>
           </div>
         </div>
+        <SplitChildDialog registration={registration} childIndex={splitChildIndex} onClose={() => setSplitChildIndex(null)} onUpdated={handleParentUpdated} />
       </DialogContent>
     </Dialog>
   );

@@ -54,6 +54,14 @@ export const programTypes: ProgramType[] = [
     category: 'Day Programs' 
   },
   
+  // Little Explorers
+  {
+    value: 'little-forest',
+    label: 'Little Explorers (Little Forest)',
+    url: '/programs/little-forest',
+    category: 'Day Programs'
+  },
+
   // Homeschool
   {
     value: 'homeschooling',

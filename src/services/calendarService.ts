@@ -1,5 +1,6 @@
 
 import { format, parseISO } from 'date-fns';
+import { getPublishedProgramDates } from '@/utils/publishedProgramDates';
 
 export interface AgeGroup {
   name: string;
@@ -415,22 +416,6 @@ export const calculateProgramCost = async (
   return totalCost;
 };
 
-// Mapping from camp form keys to calendar programType values
-const campTypeToCalendarProgram: Record<string, string[]> = {
-  'easter': ['easter-camp'],
-  'summer': ['summer-camp'],
-  'end-year': ['end-year-camp'],
-  // Specific mid-term mappings so each form only gets its own dates
-  'mid-term-feb-march': ['mid-term-feb'],
-  'mid-term-may-june': ['mid-term-may'],
-  'mid-term-october': ['mid-term-oct'],
-  // Legacy fallback: generic 'mid-term' maps to all mid-term types
-  'mid-term': ['mid-term-feb', 'mid-term-may', 'mid-term-oct'],
-  'day-camps': ['day-camps'],
-  'little-forest': ['little-forest'],
-  'homeschooling': ['homeschooling'],
-};
-
 /**
  * Get available dates for a camp type by reading calendar events.
  * Filters out past dates so registration forms only show upcoming dates.
@@ -442,61 +427,7 @@ export const getCalendarDatesForCampType = async (
 ): Promise<string[]> => {
   try {
     const events = await loadEvents();
-    const programTypes = campTypeToCalendarProgram[campFormKey];
-    
-    if (!programTypes || programTypes.length === 0) {
-      return [];
-    }
-
-    // Filter events matching this camp type
-    let matchingEvents = events.filter(
-      (e) => e.programType && programTypes.includes(e.programType)
-    );
-
-    // Optional location scoping (case-insensitive trim). Only filter when at least
-    // one matching event has a location set, so legacy events without a location
-    // remain available as a fallback.
-    if (location && matchingEvents.some((e) => e.location && e.location.trim())) {
-      const target = location.trim().toLowerCase();
-      matchingEvents = matchingEvents.filter(
-        (e) => (e.location || '').trim().toLowerCase() === target
-      );
-    }
-
-    if (matchingEvents.length === 0) {
-      return [];
-    }
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayStr = format(today, 'yyyy-MM-dd');
-
-    const allDates = new Set<string>();
-
-    for (const event of matchingEvents) {
-      if (event.eventDates && event.eventDates.length > 0) {
-        // Use specific dates array
-        event.eventDates.forEach((d) => allDates.add(d));
-      } else {
-        // Generate dates from start/end range
-        const start = event.start instanceof Date ? event.start : new Date(event.start);
-        const end = event.end instanceof Date ? event.end : new Date(event.end);
-        const current = new Date(start);
-        current.setHours(0, 0, 0, 0);
-        const endNorm = new Date(end);
-        endNorm.setHours(0, 0, 0, 0);
-
-        while (current <= endNorm) {
-          allDates.add(format(current, 'yyyy-MM-dd'));
-          current.setDate(current.getDate() + 1);
-        }
-      }
-    }
-
-    // Filter out past dates and sort
-    return Array.from(allDates)
-      .filter((d) => d >= todayStr)
-      .sort();
+    return getPublishedProgramDates(events, campFormKey, location);
   } catch (error) {
     console.error('Failed to get calendar dates for camp type:', campFormKey, error);
     return [];

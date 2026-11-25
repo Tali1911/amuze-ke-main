@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { cmsService } from '@/services/cmsService';
-import { getCalendarDatesForCampType } from '@/services/calendarService';
 
 export interface ScheduleItem {
   time: string;
@@ -95,14 +94,7 @@ export const defaultFormConfig: LittleForestFormConfig = {
     chooseOption: 'Choose your registration option:',
     paymentComingSoon: 'Payment integration coming soon. Both options will complete your registration.'
   },
-  availableDates: [
-    '2025-06-02',
-    '2025-06-06',
-    '2025-06-09',
-    '2025-06-13',
-    '2025-06-16',
-    '2025-06-20'
-  ],
+  availableDates: [],
   locations: ['Kurura Gate F', 'Ngong Sanctuary'],
   ageOptions: [
     { value: '1-2', label: '1-2 years' },
@@ -155,10 +147,6 @@ export const useLittleForestConfig = () => {
         const cmsPageConfig = data.metadata.pageConfig;
         
         // Merge page config with defaults
-        // Get dates from calendar (primary source)
-        const calendarDates = await getCalendarDatesForCampType('little-forest');
-        const cmsAvailableDates = cmsPageConfig.formConfig?.availableDates || defaultFormConfig.availableDates;
-        
         const mergedPageConfig: LittleForestPageConfig = {
           ...defaultPageConfig,
           ...cmsPageConfig,
@@ -171,7 +159,8 @@ export const useLittleForestConfig = () => {
               ...defaultFormConfig.pricing,
               ...cmsPageConfig.formConfig?.pricing
             },
-            availableDates: calendarDates.length > 0 ? calendarDates : cmsAvailableDates,
+            // The location-scoped schedule hook is the sole public date source.
+            availableDates: [],
             ageOptions: cmsPageConfig.formConfig?.ageOptions || defaultFormConfig.ageOptions
           }
         };
@@ -180,7 +169,6 @@ export const useLittleForestConfig = () => {
         setConfig(mergedPageConfig.formConfig);
       } else {
         // Try legacy format (little-forest-form)
-        const calendarDates = await getCalendarDatesForCampType('little-forest');
         const legacyData = await cmsService.getContentBySlug('little-forest-form');
         if (legacyData?.metadata?.formConfig) {
           const cmsConfig = legacyData.metadata.formConfig;
@@ -191,15 +179,13 @@ export const useLittleForestConfig = () => {
               ...defaultFormConfig.pricing,
               ...cmsConfig.pricing
             },
-            availableDates: calendarDates.length > 0 ? calendarDates : (cmsConfig.availableDates || defaultFormConfig.availableDates),
+            availableDates: [],
             ageOptions: cmsConfig.ageOptions || defaultFormConfig.ageOptions
           };
           setConfig(mergedConfig);
           setPageConfig({ ...defaultPageConfig, formConfig: mergedConfig });
         } else {
-          const fallbackConfig = calendarDates.length > 0 
-            ? { ...defaultFormConfig, availableDates: calendarDates }
-            : defaultFormConfig;
+          const fallbackConfig = defaultFormConfig;
           setConfig(fallbackConfig);
           setPageConfig({ ...defaultPageConfig, formConfig: fallbackConfig });
         }

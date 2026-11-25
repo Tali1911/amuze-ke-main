@@ -26,7 +26,7 @@ import RegistrationPageSkeleton from "@/components/skeletons/RegistrationPageSke
 import { Link } from "react-router-dom";
 import schoolsImage from "@/assets/schools.jpg";
 import DatePickerField from "./DatePickerField";
-import SimpleDateSelector from "./SimpleDateSelector";
+import { DateSelector } from "./DateSelector";
 import { ConsentDialog } from "./ConsentDialog";
 import { RefundPolicyDialog } from "./RefundPolicyDialog";
 import { ParticipationConsentDialog } from "./ParticipationConsentDialog";
@@ -42,6 +42,7 @@ import DynamicMedia from "@/components/content/DynamicMedia";
 import { performSecurityChecks, recordSubmission } from "@/services/formSecurityService";
 import { scrollToFirstError } from "@/utils/scrollToError";
 import { parseLocalDate } from "@/utils/dateUtils";
+import { retainAvailableDates, upcomingDates } from "@/utils/publishedProgramDates";
 
 const HALF_DAY_SLOTS = [
   { value: "morning", label: "9:00 AM – 1:00 PM" },
@@ -96,7 +97,9 @@ const HomeschoolingProgram = () => {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>("");
 
   // Published homeschool session dates come from the admin calendar, exactly like camps.
-  const { dates: publishedDates } = useCampDatesForLocation("homeschooling", undefined, []);
+  const { dates: publishedDates, isLoading: datesLoading } = useCampDatesForLocation(
+    "homeschooling", undefined, [], { calendarOnly: true },
+  );
 
   // Listen for CMS updates
   useEffect(() => {
@@ -115,6 +118,7 @@ const HomeschoolingProgram = () => {
     handleSubmit,
     setValue,
     watch,
+    getValues,
     control,
     reset,
     formState: { errors, isSubmitting },
@@ -172,6 +176,18 @@ const HomeschoolingProgram = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPackageId, sessionDay]);
 
+  // Keep selections and prices aligned when dates expire or staff withdraw a session.
+  useEffect(() => {
+    getValues("children").forEach((child, index) => {
+      const selected = child.selectedDates || [];
+      const future = upcomingDates(selected);
+      const retained = datesLoading ? future : retainAvailableDates(future, availableDates);
+      if (retained.length !== selected.length) {
+        setValue(`children.${index}.selectedDates`, retained, { shouldValidate: true, shouldDirty: true });
+      }
+    });
+  }, [availableDates, datesLoading, getValues, setValue]);
+
   // Benefits dialog for non-signed-in users
   useEffect(() => {
     if (authLoading) return;
@@ -216,6 +232,12 @@ const HomeschoolingProgram = () => {
   );
 
   const onSubmit = async (data: HomeschoolingFormData) => {
+    if (datesLoading || data.children.some((child) =>
+      retainAvailableDates(child.selectedDates, upcomingDates(availableDates)).length !== child.selectedDates.length
+    )) {
+      toast.error("Session dates have changed or are still loading. Please check your selected dates.");
+      return;
+    }
     if (needsDayChoice && !data.sessionDay) {
       toast.error("Please choose Wednesday or Friday for the Explorers package");
       return;
@@ -720,6 +742,8 @@ const HomeschoolingProgram = () => {
                             Choose {packageDays.map((d) => WEEKDAY_LABELS[d]).join(" or ")} above to see the available
                             dates.
                           </p>
+                        ) : datesLoading ? (
+                          <p role="status" className="mt-2 text-sm text-muted-foreground">Loading session dates…</p>
                         ) : availableDates.length === 0 ? (
                           <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/30 p-4 text-sm text-muted-foreground">
                             No homeschool dates have been published for this day yet. Please check back soon or contact
@@ -727,14 +751,16 @@ const HomeschoolingProgram = () => {
                           </div>
                         ) : (
                           <div className="mt-2">
-                            <SimpleDateSelector
+                            <DateSelector
                               availableDates={availableDates}
                               selectedDates={watchedChildren[index]?.selectedDates || []}
                               onDatesChange={(dates) =>
                                 setValue(`children.${index}.selectedDates`, dates, { shouldValidate: true })
                               }
-                              sessionRate={sessionRate}
+                              flatRate={sessionRate}
                               currency="KES"
+                              label="Select Session Dates"
+                              initialVisibleWeeks={4}
                             />
                           </div>
                         )}

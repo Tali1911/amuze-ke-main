@@ -53,6 +53,17 @@ function calendarDay(value: Date | string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : getKenyaToday(date);
 }
 
+/**
+ * Staff type venues freely in the calendar ("Karura Forest, Thigiri lane, Gate F");
+ * map those spellings onto the venue keys the forms use so dates are not hidden.
+ */
+export function normalizeProgramLocation(value?: string | null): string {
+  const text = (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (/k[au]rura|thigiri|gate\s*f\b/.test(text)) return 'kurura gate f';
+  if (/ngong/.test(text)) return 'ngong sanctuary';
+  return text;
+}
+
 /** Specific staff-published dates take precedence over an event's bounding range. */
 export function getPublishedProgramDates(
   events: ProgramSchedule[], formKey: string, location?: string, now = new Date(),
@@ -60,8 +71,8 @@ export function getPublishedProgramDates(
   const programTypes = programTypesByForm[formKey] || [];
   let matching = events.filter((event) => event.programType && programTypes.includes(event.programType));
   if (location && matching.some((event) => event.location?.trim())) {
-    const target = location.trim().toLowerCase();
-    matching = matching.filter((event) => (event.location || '').trim().toLowerCase() === target);
+    const target = normalizeProgramLocation(location);
+    matching = matching.filter((event) => normalizeProgramLocation(event.location) === target);
   }
 
   const dates: string[] = [];

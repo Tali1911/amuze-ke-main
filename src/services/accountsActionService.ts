@@ -21,6 +21,8 @@ export interface AccountsActionItem {
   completed_by?: string;
   // Invoice tracking
   invoice_id?: string;
+  invoice_number?: string;
+  invoice_status?: string;
   invoice_sent?: boolean;
   invoice_sent_at?: string;
 }
@@ -62,7 +64,7 @@ const enrichWithRegistrationContact = async (
   items: AccountsActionItem[]
 ): Promise<AccountsActionItem[]> => {
   const ids = Array.from(
-    new Set(items.filter(i => i.registration_type === 'camp' && i.registration_id).map(i => i.registration_id))
+    new Set(items.filter(i => i.registration_id).map(i => i.registration_id))
   );
   if (ids.length === 0) return items;
 
@@ -92,6 +94,29 @@ const enrichWithRegistrationContact = async (
       email: reg.email?.trim() || item.email,
       phone: reg.phone?.trim() || item.phone,
     };
+  });
+};
+
+const enrichWithInvoiceDetails = async (items: AccountsActionItem[]): Promise<AccountsActionItem[]> => {
+  const ids = Array.from(new Set(items.map(item => item.invoice_id).filter((id): id is string => Boolean(id))));
+  if (ids.length === 0) return items;
+  const invoices = new Map<string, { invoice_number?: string; status?: string }>();
+  try {
+    for (let index = 0; index < ids.length; index += 200) {
+      const { data, error } = await fromTable('invoices')
+        .select('id, invoice_number, status')
+        .in('id', ids.slice(index, index + 200));
+      if (error) throw error;
+      const invoiceRows = (data || []) as unknown as Array<{ id: string; invoice_number?: string; status?: string }>;
+      invoiceRows.forEach(invoice => invoices.set(invoice.id, invoice));
+    }
+  } catch (error) {
+    console.error('Failed to enrich collection items with invoice details:', error);
+    return items;
+  }
+  return items.map(item => {
+    const invoice = item.invoice_id ? invoices.get(item.invoice_id) : undefined;
+    return invoice ? { ...item, invoice_number: invoice.invoice_number, invoice_status: invoice.status } : item;
   });
 };
 
@@ -130,10 +155,15 @@ export const accountsActionService = {
       query = query.lte('created_at', filters.endDate);
     }
 
-    const { data, error } = await query;
-    if (error) throw error;
-    const items = (data || []) as unknown as AccountsActionItem[];
-    return await enrichWithRegistrationContact(items);
+    const items: AccountsActionItem[] = [];
+    for (let start = 0; ; start += 1000) {
+      const { data, error } = await query.order('id').range(start, start + 999);
+      if (error) throw error;
+      const page = (data || []) as unknown as AccountsActionItem[];
+      items.push(...page);
+      if (page.length < 1000) break;
+    }
+    return enrichWithInvoiceDetails(await enrichWithRegistrationContact(items));
   },
 
 
@@ -166,6 +196,7 @@ export const accountsActionService = {
     const { data: items, error } = await fromTable('accounts_action_items')
       .select('*')
       .eq('registration_id', registrationId)
+      .neq('registration_type', 'extra_activity')
       .eq('status', 'pending');
 
     if (error) throw error;

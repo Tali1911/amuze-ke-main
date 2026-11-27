@@ -355,6 +355,7 @@ export const campRegistrationService = {
         .from('payments')
         .delete()
         .eq('registration_id', id)
+        .neq('registration_type', 'extra_activity')
         .in('source', ADMIN_PAYMENT_SOURCES);
       if (delError) throw new Error(`Could not clear the previous payment record: ${delError.message}`);
       if (status === 'unpaid') {
@@ -400,6 +401,7 @@ export const campRegistrationService = {
           .from('accounts_action_items')
           .select('id, amount_due')
           .eq('registration_id', id)
+          .neq('registration_type', 'extra_activity')
           .in('status', ['pending', 'in_progress']);
 
         for (const item of openItems || []) {

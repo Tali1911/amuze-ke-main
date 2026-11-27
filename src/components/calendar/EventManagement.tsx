@@ -454,10 +454,15 @@ const EventManagement: React.FC<EventManagementProps> = ({
                   <Label htmlFor="location">Location</Label>
                   <Input 
                     id="location" 
-                    placeholder="E.g., Main Center, Field Area" 
+                    placeholder="E.g., Karura Gate F, Ngong Sanctuary" 
+                    list="event-location-venues"
                     value={location} 
                     onChange={(e) => setLocation(e.target.value)} 
                   />
+                  <datalist id="event-location-venues">
+                    <option value="Karura Gate F" />
+                    <option value="Ngong Sanctuary" />
+                  </datalist>
                 </div>
                 
                 <div className="space-y-2">

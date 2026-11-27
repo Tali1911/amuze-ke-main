@@ -31,6 +31,9 @@ import { promptForPaymentMethod } from '@/utils/promptPaymentMethod';
 import { useRegistrationLoadProgress } from '@/hooks/useRegistrationLoadProgress';
 import { RegistrationLoadStatus } from './RegistrationLoadStatus';
 import { AllergyCell, MediaConsentCell, isPhotoOptedOut } from './HealthConsentCells';
+import { ExtraActivitiesDialog, ExtraActivityTarget } from '../../shared/ExtraActivitiesDialog';
+import { useFamilyLedger } from '@/hooks/useFamilyLedger';
+import { verifiedFamilyStatement } from '@/utils/familyCredit';
 
 const CAMP_TYPES = [
   { value: 'all', label: 'All Camps' },
@@ -46,6 +49,7 @@ const CAMP_TYPES = [
 
 export const DailyOperationsView: React.FC = () => {
   const { user } = useSupabaseAuth();
+  const ledger = useFamilyLedger();
   const [searchTerm, setSearchTerm] = useState('');
   const [campTypeFilter, setCampTypeFilter] = useState<string>('all');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'optout' | 'consent'>('all');
@@ -54,6 +58,7 @@ export const DailyOperationsView: React.FC = () => {
   const { progress, begin } = useRegistrationLoadProgress();
   const [attendanceStatus, setAttendanceStatus] = useState<Record<string, any>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [activityTarget, setActivityTarget] = useState<ExtraActivityTarget | null>(null);
   const [groundRegOpen, setGroundRegOpen] = useState(false);
   const [confirmCheckoutOpen, setConfirmCheckoutOpen] = useState(false);
   const [recentCheckIns, setRecentCheckIns] = useState<Record<string, number>>({});
@@ -203,6 +208,7 @@ export const DailyOperationsView: React.FC = () => {
       
       const attendance = await attendanceService.hasCheckedInToday(reg.id!, childName);
       setAttendanceStatus(prev => ({ ...prev, [key]: attendance }));
+      void ledger.refetch();
       setRecentCheckIns(prev => ({ ...prev, [key]: Date.now() }));
     } catch (error) {
       console.error('Error checking in:', error);
@@ -522,6 +528,10 @@ export const DailyOperationsView: React.FC = () => {
                 </TableHeader>
                 <TableBody>
                   {visibleChildRows.map(({ reg, child, key, attendance }) => {
+                    const familyStatement = ledger.data && !ledger.isError
+                      ? verifiedFamilyStatement({ ...reg, id: reg.id || key }, ledger.data.source, ledger.data.statements)
+                      : undefined;
+                    const availableCredit = Math.max(0, -(familyStatement?.balanceDue || 0));
                     const checkedIn = !!attendance;
                     const checkedOut = attendance?.check_out_time;
                     const lastCheckInAt = recentCheckIns[key] || 0;
@@ -562,6 +572,15 @@ export const DailyOperationsView: React.FC = () => {
                               <SelectItem value="unpaid">Unpaid</SelectItem>
                             </SelectContent>
                           </Select>
+                          <div className="mt-1">
+                            {ledger.isFetching || ledger.isPending ? (
+                              <span className="text-xs text-muted-foreground">Checking family credit…</span>
+                            ) : !familyStatement ? (
+                              <span className="text-xs text-muted-foreground">Family credit unavailable</span>
+                            ) : availableCredit > 0 ? (
+                              <Badge variant="secondary" className="text-xs whitespace-normal">Family prepaid · KES {availableCredit.toLocaleString()}</Badge>
+                            ) : <span className="text-xs text-muted-foreground">No available family credit</span>}
+                          </div>
                         </TableCell>
                         <TableCell>
                           {checkedOut ? (
@@ -579,6 +598,15 @@ export const DailyOperationsView: React.FC = () => {
                           )}
                         </TableCell>
                         <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            title="Add an extra activity (billed even without camp check-in)"
+                            onClick={() => setActivityTarget({ kind: 'registration', registration: reg, childName: child.childName })}
+                          >
+                            + Activity
+                          </Button>
                           {!checkedIn ? (
                             <Button size="sm" onClick={() => handleCheckIn(reg, child.childName)}>
                               Check In
@@ -596,6 +624,7 @@ export const DailyOperationsView: React.FC = () => {
                           ) : (
                             <span className="text-xs text-muted-foreground">Done</span>
                           )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -606,6 +635,8 @@ export const DailyOperationsView: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      <ExtraActivitiesDialog target={activityTarget} onClose={() => setActivityTarget(null)} />
 
       <QRScannerDialog
         open={scannerOpen}

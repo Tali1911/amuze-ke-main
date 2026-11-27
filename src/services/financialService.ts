@@ -16,13 +16,15 @@ export interface Invoice {
   created_at: string;
   updated_at: string;
   created_by?: string;
+  registration_id?: string | null;
+  registration_type?: string | null;
 }
 
 export interface Payment {
   id: string;
   invoice_id?: string | null;
   registration_id?: string | null;
-  registration_type?: 'camp' | 'program' | null;
+  registration_type?: 'camp' | 'program' | 'extra_activity' | null;
   source?: 'pending_collections' | 'ground_registration' | 'invoice' | 'camp_registration' | 'manual';
   customer_name?: string | null;
   program_name?: string | null;

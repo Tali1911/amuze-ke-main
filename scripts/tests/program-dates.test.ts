@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   getKenyaToday, getPublishedProgramDates, millisecondsUntilKenyaMidnight,
-  resolveProgramDates, retainAvailableDates,
+  normalizeProgramLocation, resolveProgramDates, retainAvailableDates,
 } from '../../src/utils/publishedProgramDates';
 import { programTypes } from '../../src/services/programMappingService';
 import { getVisibleDateWeeks } from '../../src/utils/dateSelectorWeeks';
@@ -109,4 +109,10 @@ test('deselecting the last date in a later week allows it to collapse while anot
 
 test('a short schedule remains fully visible without requiring expansion', () => {
   expect(getVisibleDateWeeks(publishedWeeks.slice(0, 2), [], 4)).toEqual(publishedWeeks.slice(0, 2));
+});
+test('calendar venues typed with street details still match the form venue', () => {
+  const typed = { ...schedule, programType: 'little-forest', location: ' Karura Forest, Thigiri lane, Gate F', eventDates: ['2026-11-26'] };
+  expect(getPublishedProgramDates([typed], 'little-forest', 'Kurura Gate F', now)).toEqual(['2026-11-26']);
+  expect(getPublishedProgramDates([typed], 'little-forest', 'Ngong Sanctuary', now)).toEqual([]);
+  expect(normalizeProgramLocation('Ngong Road Forest Sanctuary')).toBe('ngong sanctuary');
 });

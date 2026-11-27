@@ -14,6 +14,8 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "test:parent-corrections": "bun test scripts/tests/parent-corrections.test.ts",
+    "test:extra-activities": "bun test scripts/tests/extra-activities.test.ts scripts/tests/extra-activity-collections.test.ts",
+    "test:family-credit": "bun test scripts/tests/family-credit.test.ts",
     "test:program-dates": "bun test scripts/tests/program-dates.test.ts",
     "check:sitemap": "bunx tsx scripts/check-sitemap.ts",
     "preview": "vite preview"

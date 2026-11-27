@@ -13,35 +13,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useDragScroll } from '@/hooks/useDragScroll';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { useFamilyLedger } from '@/hooks/useFamilyLedger';
 import {
-  buildClientStatements,
   ClientStatement,
   formatStatementDate,
-  StatementActionItem,
-  StatementAttendance,
   StatementCompany,
-  StatementInvoice,
   StatementLine,
-  StatementPayment,
-  StatementRegistration,
 } from '@/utils/clientStatement';
 
 const fromTable = (tableName: string) => supabase.from(tableName as never);
-const fetchAllRows = async (tableName: string, columns: string) => {
-  const rows: unknown[] = [];
-  const pageSize = 1000;
-  for (let start = 0; ; start += pageSize) {
-    const { data, error } = await (supabase as any)
-      .from(tableName)
-      .select(columns)
-      .range(start, start + pageSize - 1);
-    if (error) throw error;
-    const page = data || [];
-    rows.push(...page);
-    if (page.length < pageSize) break;
-  }
-  return rows;
-};
 const DEFAULT_COMPANY: StatementCompany = {
   company_name: 'Amuse Kenya',
   physical_address: '',
@@ -156,6 +136,7 @@ const addStatementPdf = (
 
 const ClientStatements: React.FC = () => {
   const [loading, setLoading] = useState(false);
+  const ledger = useFamilyLedger();
   const [searchTerm, setSearchTerm] = useState('');
   const [clients, setClients] = useState<ClientStatement[]>([]);
   const [pendingOutstanding, setPendingOutstanding] = useState(0);
@@ -168,26 +149,13 @@ const ClientStatements: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [attendanceRows, actionRows, registrationRows, invoiceRows, paymentRows, companyResult] = await Promise.all([
-        fetchAllRows('camp_attendance', 'id, check_in_time, child_name, registration_id'),
-        fetchAllRows('accounts_action_items', 'id, registration_id, child_name, parent_name, email, phone, camp_type, amount_due, amount_paid, status, created_at, invoice_id'),
-        fetchAllRows('camp_registrations', 'id, registration_number, invoice_number, parent_name, email, phone, camp_type, location, children, total_amount, billing_doc_type, created_at'),
-        fetchAllRows('invoices', 'id, registration_id, invoice_number, due_date, payment_terms, created_at, total_amount, status'),
-        fetchAllRows('payments', 'id, registration_id, invoice_id, amount, payment_date, created_at, payment_method, payment_reference, status'),
+      const [ledgerResult, companyResult] = await Promise.all([
+        ledger.refetch({ throwOnError: true }),
         fromTable('company_settings').select('key, value'),
       ]);
-      const actionItems = actionRows as StatementActionItem[];
-      const statements = buildClientStatements({
-        attendance: attendanceRows as StatementAttendance[],
-        actionItems,
-        registrations: registrationRows as StatementRegistration[],
-        invoices: invoiceRows as StatementInvoice[],
-        payments: paymentRows as StatementPayment[],
-      });
-      setClients(statements);
-      setPendingOutstanding(actionItems
-        .filter(item => item.status === 'pending')
-        .reduce((sum, item) => sum + Number(item.amount_due || 0) - Number(item.amount_paid || 0), 0));
+      if (!ledgerResult.data) throw new Error('Family ledger unavailable');
+      setClients(ledgerResult.data.statements);
+      setPendingOutstanding(ledgerResult.data.statements.reduce((sum, client) => sum + Math.max(0, client.balanceDue), 0));
 
       if (!companyResult.error && companyResult.data) {
         const settings = { ...DEFAULT_COMPANY };
@@ -205,6 +173,11 @@ const ClientStatements: React.FC = () => {
   };
 
   useEffect(() => { void loadData(); }, []);
+  useEffect(() => {
+    if (!ledger.data || ledger.isError) return;
+    setClients(ledger.data.statements);
+    setPendingOutstanding(ledger.data.statements.reduce((sum, client) => sum + Math.max(0, client.balanceDue), 0));
+  }, [ledger.data, ledger.isError]);
 
   const selectedClient = clients.find(client => client.key === selectedClientKey) || null;
   const filteredClients = useMemo(() => {

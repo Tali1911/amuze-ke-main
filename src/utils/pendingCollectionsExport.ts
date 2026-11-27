@@ -56,7 +56,7 @@ export function downloadPendingInvoicePDF(item: AccountsActionItem) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const balance = (item.amount_due || 0) - (item.amount_paid || 0);
-  const invoiceNo = `PC-${(item.id || "").slice(0, 8).toUpperCase()}`;
+  const invoiceNo = item.invoice_number || `PC-${(item.id || "").slice(0, 8).toUpperCase()}`;
   const issued = new Date().toLocaleDateString();
 
   // Header
@@ -287,6 +287,7 @@ export function exportPendingCollectionsCSV(items: AccountsActionItem[], filenam
     "Email",
     "Phone",
     "Program",
+    "Invoice Number",
     "Location",
     "Amount Due (KES)",
     "Amount Paid (KES)",
@@ -305,6 +306,7 @@ export function exportPendingCollectionsCSV(items: AccountsActionItem[], filenam
     i.email || "",
     i.phone || "",
     i.camp_type || "",
+    i.invoice_number || "",
     displayLocation((i as any).location || ""),
     i.amount_due ?? 0,
     i.amount_paid ?? 0,

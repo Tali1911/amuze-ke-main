@@ -26,6 +26,7 @@ export interface StatementAttendance {
 export interface StatementActionItem {
   id: string;
   registration_id: string;
+  registration_type?: string | null;
   child_name: string;
   parent_name?: string | null;
   email?: string | null;
@@ -35,6 +36,7 @@ export interface StatementActionItem {
   amount_paid: number;
   status: string;
   created_at: string;
+  updated_at?: string | null;
   invoice_id?: string | null;
 }
 
@@ -47,6 +49,17 @@ export interface StatementInvoice {
   created_at: string;
   total_amount: number;
   status: string;
+  registration_type?: string | null;
+  customer_name?: string | null;
+  customer_email?: string | null;
+}
+
+export interface StatementInvoiceItem {
+  id: string;
+  invoice_id: string;
+  description: string;
+  line_total: number;
+  created_at?: string | null;
 }
 
 export interface StatementPayment {
@@ -85,6 +98,8 @@ export interface StatementLine {
   credits: number;
   balance: number;
   registrationId?: string;
+  /** Ledger for charges that are not tied to a booking (stand-alone activity invoices). */
+  ledgerId?: string;
 }
 
 export interface StatementAgeing {
@@ -119,7 +134,11 @@ export interface StatementSource {
   actionItems: StatementActionItem[];
   invoices: StatementInvoice[];
   payments: StatementPayment[];
+  invoiceItems?: StatementInvoiceItem[];
 }
+
+const EXTRA_ACTIVITY_TYPE = 'extra_activity';
+const isExtraInvoice = (invoice?: StatementInvoice) => invoice?.registration_type === EXTRA_ACTIVITY_TYPE;
 
 const normalize = (value?: string | null) => (value || '').trim().toLowerCase();
 const money = (value: unknown) => Number(value) || 0;
@@ -216,18 +235,23 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
   const invoices = new Map(source.invoices.map(invoice => [invoice.id, invoice]));
   const invoiceByRegistration = new Map<string, StatementInvoice>();
   source.invoices.forEach(invoice => {
-    if (!invoice.registration_id) return;
+    // Activity invoices never turn an unattended booking into a camp charge.
+    if (!invoice.registration_id || isExtraInvoice(invoice)) return;
     const current = invoiceByRegistration.get(invoice.registration_id);
     if (!current || toTimestamp(invoice.created_at) > toTimestamp(current.created_at)) {
       invoiceByRegistration.set(invoice.registration_id, invoice);
     }
   });
 
-  const groups = new Map<string, {
+  interface StatementGroup {
     registrations: Set<string>;
     actionItems: StatementActionItem[];
+    extraActionItems: StatementActionItem[];
     attendance: StatementAttendance[];
-  }>();
+    extraInvoices: StatementInvoice[];
+  }
+  const groups = new Map<string, StatementGroup>();
+  const newGroup = (): StatementGroup => ({ registrations: new Set<string>(), actionItems: [], extraActionItems: [], attendance: [], extraInvoices: [] });
 
   const ensureGroup = (registrationId: string, fallback?: StatementActionItem) => {
     const registration = registrations.get(registrationId);
@@ -237,7 +261,7 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
       registration?.parent_name || fallback?.parent_name,
       registrationId
     );
-    if (!groups.has(key)) groups.set(key, { registrations: new Set(), actionItems: [], attendance: [] });
+    if (!groups.has(key)) groups.set(key, newGroup());
     const group = groups.get(key);
     if (!group) return null;
     group.registrations.add(registrationId);
@@ -245,7 +269,7 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
   };
 
   const actionItemsByChild = new Map<string, StatementActionItem>();
-  source.actionItems.forEach(item => {
+  source.actionItems.filter(item => item.registration_type !== EXTRA_ACTIVITY_TYPE).forEach(item => {
     const key = `${item.registration_id}::${normalize(item.child_name)}`;
     const current = actionItemsByChild.get(key);
     if (!current || money(item.amount_due) > money(current.amount_due)) actionItemsByChild.set(key, item);
@@ -253,7 +277,42 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
   actionItemsByChild.forEach(item => ensureGroup(item.registration_id, item)?.actionItems.push(item));
   source.attendance.forEach(visit => ensureGroup(visit.registration_id)?.attendance.push(visit));
   source.invoices.forEach(invoice => {
-    if (invoice.registration_id) ensureGroup(invoice.registration_id);
+    if (invoice.registration_id && !isExtraInvoice(invoice)) ensureGroup(invoice.registration_id);
+  });
+
+  // Extra-activity invoices: booking-linked ones join the booking's family; stand-alone ones
+  // join a family with the same email or name, otherwise start their own statement.
+  const extraInvoiceIds = new Set<string>();
+  const extraGroupByInvoiceId = new Map<string, StatementGroup>();
+  const itemsByInvoice = new Map<string, StatementInvoiceItem[]>();
+  (source.invoiceItems || []).forEach(item => {
+    const list = itemsByInvoice.get(item.invoice_id) || [];
+    list.push(item);
+    itemsByInvoice.set(item.invoice_id, list);
+  });
+  source.invoices.forEach(invoice => {
+    if (!isExtraInvoice(invoice) || invoice.status === 'cancelled') return;
+    let group = invoice.registration_id && registrations.has(invoice.registration_id)
+      ? ensureGroup(invoice.registration_id)
+      : null;
+    if (!group) {
+      const email = normalize(invoice.customer_email);
+      const name = normalize(invoice.customer_name);
+      const match = source.registrations.find(registration => email && normalize(registration.email) === email)
+        || source.registrations.find(registration => name && normalize(registration.parent_name) === name);
+      const key = match
+        ? statementClientKey(match.phone, match.email, match.parent_name, match.id)
+        : statementClientKey(null, invoice.customer_email, invoice.customer_name, `invoice-${invoice.id}`);
+      if (!groups.has(key)) groups.set(key, newGroup());
+      group = groups.get(key) || null;
+    }
+    if (!group) return;
+    group.extraInvoices.push(invoice);
+    extraInvoiceIds.add(invoice.id);
+    extraGroupByInvoiceId.set(invoice.id, group);
+  });
+  source.actionItems.filter(item => item.registration_type === EXTRA_ACTIVITY_TYPE).forEach(item => {
+    if (item.invoice_id) extraGroupByInvoiceId.get(item.invoice_id)?.extraActionItems.push(item);
   });
   source.payments.forEach(payment => {
     const invoice = payment.invoice_id ? invoices.get(payment.invoice_id) : undefined;
@@ -267,8 +326,9 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
       .filter((registration): registration is StatementRegistration => Boolean(registration));
     const contactRegistration = groupRegistrations.find(registration => registration.parent_name || registration.email || registration.phone);
     const contactAction = group.actionItems.find(item => item.parent_name || item.email || item.phone);
-    const parentName = contactRegistration?.parent_name || contactAction?.parent_name || 'Unknown';
-    const email = contactRegistration?.email || contactAction?.email || '';
+    const contactInvoice = group.extraInvoices.find(invoice => invoice.customer_name || invoice.customer_email);
+    const parentName = contactRegistration?.parent_name || contactAction?.parent_name || contactInvoice?.customer_name || 'Unknown';
+    const email = contactRegistration?.email || contactAction?.email || contactInvoice?.customer_email || '';
     const phone = contactRegistration?.phone || contactAction?.phone || '';
     const children = new Set<string>();
     groupRegistrations.flatMap(childNames).forEach(name => children.add(name));
@@ -343,9 +403,9 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
       if (amount <= 0) return;
       const invoice = invoiceByRegistration.get(registration.id);
       // Online bookings are quotations until attended or paid; exclude unattended, unpaid quotations.
-      const hasPayment = source.payments.some(p => p.status === 'completed' && p.registration_id === registration.id);
-      const isBilled = registration.billing_doc_type === 'invoice' || registration.billing_doc_type === 'paid';
-      if (!invoice && !hasPayment && !isBilled) return;
+      // An advance is a receipt, not a charge for days the child has not attended.
+      const isBilled = registration.billing_doc_type === 'invoice';
+      if (!isBilled) return;
       chargeTotalsByRegistration.set(registration.id, amount);
       financialLines.push({
         id: `charge-registration-${registration.id}`,
@@ -362,7 +422,29 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
       });
     });
 
+    // Extra activities: one charge per invoice line, on the day it was added.
+    const groupExtraInvoiceIds = new Set(group.extraInvoices.map(invoice => invoice.id));
+    group.extraInvoices.forEach(invoice => {
+      const registrationId = invoice.registration_id && registrations.has(invoice.registration_id) ? invoice.registration_id : undefined;
+      const ledgerId = registrationId ? undefined : `invoice:${invoice.id}`;
+      const items = itemsByInvoice.get(invoice.id) || [];
+      const push = (id: string, date: string, description: string, amount: number) => financialLines.push({
+        id, kind: amount < 0 ? 'credit' : 'charge', date, reference: invoice.invoice_number, description,
+        dueDate: invoice.due_date || undefined,
+        charges: amount > 0 ? amount : 0, payments: 0, credits: amount < 0 ? -amount : 0, balance: 0,
+        registrationId, ledgerId,
+      });
+      if (items.length === 0) {
+        if (money(invoice.total_amount) > 0) push(`extra-invoice-${invoice.id}`, invoice.created_at, 'Extra activities', money(invoice.total_amount));
+        return;
+      }
+      items.forEach(item => push(`extra-${item.id}`, item.created_at || invoice.created_at, item.description, money(item.line_total)));
+      const adjustment = Math.round((money(invoice.total_amount) - items.reduce((sum, item) => sum + money(item.line_total), 0)) * 100) / 100;
+      if (adjustment !== 0) push(`extra-adjustment-${invoice.id}`, invoice.created_at, adjustment < 0 ? 'Invoice discount' : 'Invoice tax', adjustment);
+    });
+
     const groupPayments = source.payments.filter(payment => {
+      if (payment.invoice_id && groupExtraInvoiceIds.has(payment.invoice_id)) return true;
       if (payment.registration_id && group.registrations.has(payment.registration_id)) return true;
       const invoice = payment.invoice_id ? invoices.get(payment.invoice_id) : undefined;
       return Boolean(invoice?.registration_id && group.registrations.has(invoice.registration_id));
@@ -371,9 +453,9 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
     groupPayments.forEach(payment => {
       const invoice = payment.invoice_id ? invoices.get(payment.invoice_id) : undefined;
       const registrationId = payment.registration_id || invoice?.registration_id || undefined;
-      if (registrationId) paymentRegistrationIds.add(registrationId);
       const amount = money(payment.amount);
       if (amount <= 0 || payment.status !== 'completed') return;
+      if (registrationId && !isExtraInvoice(invoice)) paymentRegistrationIds.add(registrationId);
       financialLines.push({
         id: `payment-${payment.id}`,
         kind: 'payment',
@@ -385,6 +467,28 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
         credits: 0,
         balance: 0,
         registrationId,
+        ledgerId: registrationId ? undefined : (invoice ? `invoice:${invoice.id}` : undefined),
+      });
+    });
+
+    group.extraActionItems.forEach(item => {
+      const paid = money(item.amount_paid);
+      const hasInvoicePayment = groupPayments.some(payment => payment.status === 'completed' && payment.invoice_id === item.invoice_id);
+      if (paid <= 0 || hasInvoicePayment) return;
+      const invoice = item.invoice_id ? invoices.get(item.invoice_id) : undefined;
+      const registrationId = item.registration_id && group.registrations.has(item.registration_id) ? item.registration_id : undefined;
+      financialLines.push({
+        id: `payment-extra-ledger-${item.id}`,
+        kind: 'payment',
+        date: item.updated_at || item.created_at,
+        reference: invoice?.invoice_number || item.invoice_id?.slice(0, 8) || item.id.slice(0, 8),
+        description: `Payment recorded — ${item.child_name}`,
+        charges: 0,
+        payments: paid,
+        credits: 0,
+        balance: 0,
+        registrationId,
+        ledgerId: registrationId ? undefined : (invoice ? `invoice:${invoice.id}` : undefined),
       });
     });
 
@@ -464,15 +568,17 @@ export const buildClientStatements = (source: StatementSource): ClientStatement[
     const ageing: StatementAgeing = { current: 0, days1To30: 0, days31To60: 0, days61To90: 0, over90: 0, noDueDate: 0 };
     const paymentsByRegistration = new Map<string, number>();
     financialLines.filter(line => line.kind === 'payment').forEach(line => {
-      if (!line.registrationId) return;
-      paymentsByRegistration.set(line.registrationId, (paymentsByRegistration.get(line.registrationId) || 0) + line.payments);
+      const ledger = line.registrationId || line.ledgerId;
+      if (!ledger) return;
+      paymentsByRegistration.set(ledger, (paymentsByRegistration.get(ledger) || 0) + line.payments);
     });
     const chargeLinesByRegistration = new Map<string, StatementLine[]>();
     financialLines.filter(line => line.kind === 'charge').forEach(line => {
-      if (!line.registrationId) return;
-      const list = chargeLinesByRegistration.get(line.registrationId) || [];
+      const ledger = line.registrationId || line.ledgerId;
+      if (!ledger) return;
+      const list = chargeLinesByRegistration.get(ledger) || [];
       list.push(line);
-      chargeLinesByRegistration.set(line.registrationId, list);
+      chargeLinesByRegistration.set(ledger, list);
     });
     chargeLinesByRegistration.forEach((chargeLines, registrationId) => {
       let paidRemaining = paymentsByRegistration.get(registrationId) || 0;

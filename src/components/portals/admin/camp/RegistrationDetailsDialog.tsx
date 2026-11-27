@@ -16,12 +16,13 @@ import { Separator } from '@/components/ui/separator';
 import { CampRegistration } from '@/types/campRegistration';
 import { campRegistrationService } from '@/services/campRegistrationService';
 import { toast } from 'sonner';
-import { Save, User, Split, Calendar, DollarSign, FileText, ShieldCheck, ShieldX, Printer } from 'lucide-react';
+import { Save, User, Split, Plus, Calendar, DollarSign, FileText, ShieldCheck, ShieldX, Printer } from 'lucide-react';
 import { formatShortDate } from '@/utils/dateMapper';
 import { printCampReceipt } from '@/utils/printReceipt';
 import { resolveCampAmountPaid } from '@/utils/campPayment';
 import { ParentDetailsEditor } from './ParentDetailsEditor';
 import { SplitChildDialog } from './SplitChildDialog';
+import { ExtraActivitiesDialog, ExtraActivityTarget } from '../../shared/ExtraActivitiesDialog';
 
 interface RegistrationDetailsDialogProps {
   open: boolean;
@@ -45,6 +46,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
 }) => {
   const [registration, setRegistration] = useState(suppliedRegistration);
   const [splitChildIndex, setSplitChildIndex] = useState<number | null>(null);
+  const [activityTarget, setActivityTarget] = useState<ExtraActivityTarget | null>(null);
   useEffect(() => { setRegistration(suppliedRegistration); setSplitChildIndex(null); }, [suppliedRegistration, open]);
   const handleParentUpdated = (updated: CampRegistration) => { setRegistration(updated); onUpdate(); };
   const [editing, setEditing] = useState(false);
@@ -311,10 +313,19 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                       <h4 className="font-medium">{child.childName}</h4>
                       <Badge>{child.ageRange}</Badge>
                     </div>
-                    {!editing && registration.children.length > 1 && (
-                      <Button variant="outline" size="sm" disabled={saving || loadingPayment} onClick={() => setSplitChildIndex(index)}>
-                        <Split className="h-4 w-4 mr-2" />Reassign Child
-                      </Button>
+                    {!editing && (
+                      <div className="flex flex-wrap gap-2">
+                        {registration.children.length > 1 && (
+                          <Button variant="outline" size="sm" disabled={saving || loadingPayment} onClick={() => setSplitChildIndex(index)}>
+                            <Split className="h-4 w-4 mr-2" />Reassign Child
+                          </Button>
+                        )}
+                        {registration.id && (
+                          <Button variant="outline" size="sm" disabled={saving} onClick={() => setActivityTarget({ kind: 'registration', registration, childName: child.childName })}>
+                            <Plus className="h-4 w-4 mr-2" />Add Extra Activity
+                          </Button>
+                        )}
+                      </div>
                     )}
 
                     {editing && !isFlatRateCamp && child.activityType !== 'archery' && dates.length > 0 ? (
@@ -718,6 +729,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
             </div>
           </div>
         </div>
+        <ExtraActivitiesDialog target={activityTarget} onClose={() => setActivityTarget(null)} />
         <SplitChildDialog registration={registration} childIndex={splitChildIndex} onClose={() => setSplitChildIndex(null)} onUpdated={handleParentUpdated} />
       </DialogContent>
     </Dialog>

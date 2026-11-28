@@ -9,7 +9,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
-import { Plus, Wallet, TrendingUp, AlertTriangle, Trash2 } from "lucide-react";
+import { Plus, Wallet, TrendingUp, AlertTriangle, Trash2, Eye, FileText, Download } from "lucide-react";
+import BudgetUsageDialog from './BudgetUsageDialog';
+import { allBudgetUsage, BudgetUsage } from '@/utils/budgetUsage';
+import { downloadAllBudgetsCsv, downloadAllBudgetsPdf } from '@/utils/budgetReportExport';
 import { financialService, Budget } from '@/services/financialService';
 import { toast } from "@/hooks/use-toast";
 import { supabase } from '@/integrations/supabase/client';
@@ -23,6 +26,25 @@ const BudgetManagement = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [customCategory, setCustomCategory] = useState('');
   const [customDepartment, setCustomDepartment] = useState('');
+  const [usageBudget, setUsageBudget] = useState<Budget | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleDownloadAll = async (download: (usages: BudgetUsage[]) => void) => {
+    setIsExporting(true);
+    try {
+      const expenses = await financialService.getApprovedBudgetExpenses();
+      download(allBudgetUsage(budgets, expenses));
+    } catch (error) {
+      console.error('Error creating budgets report:', error);
+      toast({
+        title: "Error",
+        description: "Could not create the budgets report. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const [formData, setFormData] = useState({
     name: '',
@@ -324,9 +346,23 @@ const BudgetManagement = () => {
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">All Budgets</CardTitle>
-          <CardDescription className="hidden sm:block">Monitor allocations and spending</CardDescription>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 space-y-0">
+          <div>
+            <CardTitle className="text-lg">All Budgets</CardTitle>
+            <CardDescription className="hidden sm:block">Monitor allocations and spending</CardDescription>
+          </div>
+          {budgets.length > 0 && (
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={isExporting} onClick={() => handleDownloadAll(downloadAllBudgetsPdf)}>
+                <FileText className="h-4 w-4 mr-2" />
+                All Budgets PDF
+              </Button>
+              <Button variant="outline" size="sm" disabled={isExporting} onClick={() => handleDownloadAll(downloadAllBudgetsCsv)}>
+                <Download className="h-4 w-4 mr-2" />
+                All Budgets CSV
+              </Button>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="p-0 sm:p-6">
           {budgets.length === 0 ? (
@@ -358,8 +394,12 @@ const BudgetManagement = () => {
                         <Progress value={utilization} className="h-2" />
                         <span className="text-xs text-muted-foreground">{utilization.toFixed(1)}% used</span>
                       </div>
-                      <div className="flex justify-end pt-2">
-                        <Button variant="outline" size="sm" onClick={() => handleDeleteBudget(budget)}>
+                      <div className="flex justify-end gap-2 pt-2">
+                        <Button variant="outline" size="sm" onClick={() => setUsageBudget(budget)}>
+                          <Eye className="h-4 w-4 mr-2" />
+                          View Usage
+                        </Button>
+                        <Button variant="outline" size="sm" aria-label="Delete budget" onClick={() => handleDeleteBudget(budget)}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
@@ -404,9 +444,15 @@ const BudgetManagement = () => {
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            <Button variant="outline" size="sm" onClick={() => handleDeleteBudget(budget)}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            <div className="flex gap-2">
+                              <Button variant="outline" size="sm" onClick={() => setUsageBudget(budget)}>
+                                <Eye className="h-4 w-4 mr-2" />
+                                View Usage
+                              </Button>
+                              <Button variant="outline" size="sm" aria-label="Delete budget" onClick={() => handleDeleteBudget(budget)}>
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -418,6 +464,8 @@ const BudgetManagement = () => {
           )}
         </CardContent>
       </Card>
+
+      <BudgetUsageDialog budget={usageBudget} onClose={() => setUsageBudget(null)} />
     </div>
   );
 };

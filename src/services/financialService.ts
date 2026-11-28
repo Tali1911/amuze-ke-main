@@ -501,7 +501,7 @@ export class FinancialService {
     try {
       const { data, error } = await getSupabaseClient()
         .from('expenses')
-        .select('*')
+        .select('*, budget:budgets(*)')
         .order('expense_date', { ascending: false });
 
       if (error) {
@@ -535,6 +535,28 @@ export class FinancialService {
     } catch (error) {
       console.error('Error fetching expenses:', error);
       return [];
+    }
+  }
+
+  // Every approved claim linked to a budget, for usage reports. Throws rather than
+  // returning a partial list, so a report never shows spending as lower than it is.
+  async getApprovedBudgetExpenses(budgetId?: string): Promise<Expense[]> {
+    if (!isSupabaseAvailable()) throw new Error('Supabase not available');
+    const rows: Expense[] = [];
+    const size = 1000;
+    for (let from = 0; ; from += size) {
+      let query = getSupabaseClient()
+        .from('expenses')
+        .select('*')
+        .in('status', ['approved', 'paid'])
+        .order('expense_date', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + size - 1);
+      query = budgetId ? query.eq('budget_id', budgetId) : query.not('budget_id', 'is', null);
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...((data || []) as Expense[]));
+      if (!data || data.length < size) return rows;
     }
   }
 

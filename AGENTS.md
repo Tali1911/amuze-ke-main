@@ -11,3 +11,4 @@
 - Family credit uses the shared, fully loaded client statement and a read-only oldest-first collection projection before filtering; do not mint transfer receipts or mark bookings paid for projected credit. Block ambiguous/contact-placeholder matches, fail closed on incomplete data, and refresh the user-scoped ledger after financial or attendance changes to avoid duplicate use.
 
 - Calendar event locations are free text; publishedProgramDates.normalizeProgramLocation maps venue spellings to the form venue keys before matching, so a typed address never hides published dates.
+- Budget usage reports derive spend from linked expenses via budgetUsage helpers (approved and paid claims only) and load them with a throwing, paginated query; never report from the cached budgets.spent_amount or a partial list, so screen, PDF and CSV totals always equal the listed rows.

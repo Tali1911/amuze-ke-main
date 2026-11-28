@@ -491,6 +491,9 @@ const ExpenseManagement = () => {
                           <div>
                             <div className="font-medium">{expense.description}</div>
                             <div className="text-sm text-muted-foreground">{expense.category}</div>
+                            <div className="text-sm text-muted-foreground">
+                              Budget: {expense.budget?.name || (expense.budget_id ? 'Budget unavailable' : 'No budget linked')}
+                            </div>
                           </div>
                           <Badge className={getStatusColor(expense.status)}>
                             {expense.status.toUpperCase()}
@@ -527,6 +530,7 @@ const ExpenseManagement = () => {
                           <TableHead>Date</TableHead>
                           <TableHead>Description</TableHead>
                           <TableHead>Category</TableHead>
+                          <TableHead>Budget</TableHead>
                           <TableHead className="hidden md:table-cell">Vendor</TableHead>
                           <TableHead>Amount</TableHead>
                           <TableHead>Receipt</TableHead>
@@ -540,6 +544,7 @@ const ExpenseManagement = () => {
                             <TableCell>{new Date(expense.expense_date).toLocaleDateString()}</TableCell>
                             <TableCell className="font-medium">{expense.description}</TableCell>
                             <TableCell>{expense.category}</TableCell>
+                            <TableCell>{expense.budget?.name || (expense.budget_id ? 'Budget unavailable' : 'No budget linked')}</TableCell>
                             <TableCell className="hidden md:table-cell">{expense.vendor || '-'}</TableCell>
                             <TableCell>KES {Number(expense.amount).toLocaleString()}</TableCell>
                             <TableCell>

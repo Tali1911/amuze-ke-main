@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useHomeschoolingPageConfig } from '@/hooks/useHomeschoolingPageConfig';
+import { getKenyaToday } from '@/utils/publishedProgramDates';
+import { homeschoolingRates, homeschoolingSessions, HOMESCHOOLING_HALF_DAY_SLOTS } from '@/utils/homeschoolingSessions';
 import { displayLocation } from '@/lib/locationDisplay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,6 +38,7 @@ const quickRegSchema = z.object({
   phone: z.string().min(10, 'Phone required'),
   campType: z.string().min(1, 'Select camp'),
   children: z.array(childSchema).min(1, 'Add at least one child'),
+  sessionSlot: z.enum(['morning', 'afternoon']).default('morning'),
   sessionType: z.string().min(1, 'Select session'),
   amountPaid: z.number().min(0),
   paymentMethod: z.enum(['cash_ground', 'mpesa', 'card', 'bank_transfer']).default('cash_ground'),
@@ -52,6 +56,7 @@ const CAMP_TYPES = [
   { value: 'end-year', label: 'End Year Camp' },
   { value: 'day-camps', label: 'Day Camps' },
   { value: 'little-forest', label: 'Little Explorers' },
+  { value: 'homeschooling', label: 'Homeschooling' },
 ];
 
 const LOCATIONS = ['Kurura Gate F', 'Ngong Sanctuary'];
@@ -99,6 +104,7 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
       children: [{ childName: '', ageRange: '', price: 0 }],
       amountPaid: 0,
       sessionType: 'full',
+      sessionSlot: 'morning',
       paymentMethod: 'cash_ground'
     }
   });
@@ -113,12 +119,20 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
   const campType = watch('campType');
   const amountPaid = watch('amountPaid') || 0;
 
-  const availableSessions = campType === 'little-forest'
+  const { config } = useHomeschoolingPageConfig();
+  const homeschoolRates = homeschoolingRates(config?.packages);
+  const availableSessions = campType === 'homeschooling' ? homeschoolingSessions(homeschoolRates) : campType === 'little-forest'
     ? SESSIONS_LITTLE_EXPLORERS
     : selectedLocation === 'Ngong Sanctuary' ? SESSIONS_NGONG : SESSIONS_KARURA;
   const sessionPrice = availableSessions.find(s => s.value === sessionType)?.price || 0;
   const totalAmount = children.length * sessionPrice;
   const balanceDue = totalAmount - amountPaid;
+  useEffect(() => {
+    if (!availableSessions.some(session => session.value === sessionType)) {
+      setValue('sessionType', availableSessions[0]?.value || 'full', { shouldValidate: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campType, selectedLocation, sessionType]);
 
   // Client lookup
   const handleClientLookup = async () => {
@@ -159,6 +173,10 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
   };
 
   const onSubmit = async (data: QuickRegForm) => {
+    if (!availableSessions.some(session => session.value === data.sessionType) || totalAmount <= 0) {
+      toast.error('Select a valid session before registering.');
+      return;
+    }
     const securityCheck = await performSecurityChecks(data, 'ground-registration');
     if (!securityCheck.allowed) {
       toast.error(securityCheck.message || 'Submission blocked. Please try again later.');
@@ -183,8 +201,12 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
           ageRange: child.ageRange,
           specialNeeds: '',
           selectedDays: ['Day 1'],
-          selectedDates: [new Date().toISOString().split('T')[0]],
-          selectedSessions: { [new Date().toISOString().split('T')[0]]: data.sessionType as 'full' | 'half' },
+          selectedDates: [getKenyaToday()],
+          selectedSessions: { [getKenyaToday()]: data.sessionType as 'full' | 'half' },
+          ...(data.campType === 'homeschooling' ? {
+            selectedSessionSlots: data.sessionType === 'half' ? { [getKenyaToday()]: data.sessionSlot } : {},
+            selectedSessionRates: { [getKenyaToday()]: sessionPrice },
+          } : {}),
           price: sessionPrice
         })),
         total_amount: totalAmount,
@@ -259,11 +281,12 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
                   registrationId: registration.id,
                   registrationNumber: registration.registration_number,
                   location: selectedLocation,
-                  children: data.children.map(child => ({
+                  children: registration.children.map(child => ({
                     childName: child.childName,
                     ageRange: child.ageRange,
-                    selectedDates: [new Date().toISOString().split('T')[0]],
-                    selectedSessions: { [new Date().toISOString().split('T')[0]]: data.sessionType },
+                    selectedDates: [getKenyaToday()],
+                    selectedSessions: { [getKenyaToday()]: data.sessionType },
+                    selectedSessionSlots: child.selectedSessionSlots,
                     price: sessionPrice,
                   })),
                 },
@@ -285,7 +308,7 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
               registration.id,
               child.childName,
               user?.id || '',
-              new Date().toISOString().split('T')[0],
+              getKenyaToday(),
               'Auto check-in from quick walk-in registration'
             );
           }
@@ -388,12 +411,12 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
       </div>
 
       {/* Camp, Location & Session */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <Label>Camp Type *</Label>
           <Select onValueChange={(v) => setValue('campType', v)}>
             <SelectTrigger><SelectValue placeholder="Select camp" /></SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-h-[min(24rem,var(--radix-select-content-available-height))]">
               {CAMP_TYPES.map(camp => (
                 <SelectItem key={camp.value} value={camp.value}>{camp.label}</SelectItem>
               ))}
@@ -425,6 +448,16 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
           </Select>
         </div>
       </div>
+
+      {campType === 'homeschooling' && sessionType === 'half' && (
+        <div>
+          <Label>Half-Day Time Slot</Label>
+          <Select value={watch('sessionSlot') || 'morning'} onValueChange={value => setValue('sessionSlot', value as 'morning' | 'afternoon')}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{HOMESCHOOLING_HALF_DAY_SLOTS.map(slot => <SelectItem key={slot.value} value={slot.value}>{slot.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      )}
 
       {/* Children */}
       <div className="space-y-3">

@@ -22,6 +22,8 @@ import { printCampReceipt } from '@/utils/printReceipt';
 import { resolveCampAmountPaid } from '@/utils/campPayment';
 import { ParentDetailsEditor } from './ParentDetailsEditor';
 import { SplitChildDialog } from './SplitChildDialog';
+import { useHomeschoolingPageConfig } from '@/hooks/useHomeschoolingPageConfig';
+import { homeschoolingRates, homeschoolingDayRate, HOMESCHOOLING_HALF_DAY_SLOTS } from '@/utils/homeschoolingSessions';
 import { ExtraActivitiesDialog, ExtraActivityTarget } from '../../shared/ExtraActivitiesDialog';
 
 interface RegistrationDetailsDialogProps {
@@ -71,8 +73,10 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
     registration.camp_type === 'little-forest' ||
     registration.children?.some((c) => c.activityType === 'archery');
 
-  const HALF_PRICE = 1500;
-  const FULL_PRICE = 2500;
+  const { config: homeschoolConfig } = useHomeschoolingPageConfig();
+  const homeschoolRates = homeschoolingRates(homeschoolConfig?.packages);
+  const HALF_PRICE = registration.camp_type === 'homeschooling' ? homeschoolRates.half : 1500;
+  const FULL_PRICE = registration.camp_type === 'homeschooling' ? homeschoolRates.full : 2500;
 
   const recomputeChildPrice = (child: typeof editedChildren[number]): number => {
     if (isFlatRateCamp || child.activityType === 'archery') return Number(child.price) || 0;
@@ -89,7 +93,8 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
     }
     if (sessions && typeof sessions === 'object') {
       const map = sessions as Record<string, 'half' | 'full'>;
-      return dates.reduce((sum, d) => sum + rate(map[d]), 0);
+      return dates.reduce((sum, d) => sum + (registration.camp_type === 'homeschooling'
+        ? homeschoolingDayRate(map[d], child.selectedSessionRates?.[d], homeschoolRates) : rate(map[d])), 0);
     }
     return Number(child.price) || 0;
   };
@@ -171,6 +176,12 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
         updatedSessions[d] = d === dateKey ? newSession : existing[d] || 'half';
       });
       child.selectedSessions = updatedSessions;
+      if (registration.camp_type === 'homeschooling') {
+        child.selectedSessionRates = { ...child.selectedSessionRates, [dateKey]: newSession === 'half' ? HALF_PRICE : FULL_PRICE };
+        child.selectedSessionSlots = { ...child.selectedSessionSlots };
+        if (newSession === 'full') delete child.selectedSessionSlots[dateKey];
+        else child.selectedSessionSlots[dateKey] ||= 'morning';
+      }
 
       child.price = recomputeChildPrice(child);
       next[childIdx] = child;
@@ -349,7 +360,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                                     variant={current === 'half' ? 'default' : 'outline'}
                                     onClick={() => handleSessionChange(index, dateStr, 'half')}
                                   >
-                                    Half (1,500)
+                                    Half ({HALF_PRICE.toLocaleString()})
                                   </Button>
                                   <Button
                                     type="button"
@@ -357,7 +368,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                                     variant={current === 'full' ? 'default' : 'outline'}
                                     onClick={() => handleSessionChange(index, dateStr, 'full')}
                                   >
-                                    Full (2,500)
+                                    Full ({FULL_PRICE.toLocaleString()})
                                   </Button>
                                 </div>
                               </div>
@@ -385,7 +396,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                           {Array.isArray(child.selectedSessions)
                             ? child.selectedSessions.join(', ')
                             : Object.entries((child.selectedSessions || {}) as Record<string, 'half' | 'full'>)
-                                .map(([date, session]) => `${formatShortDate(date)}: ${session}`)
+                                .map(([date, session]) => `${formatShortDate(date)}: ${session}${child.selectedSessionSlots?.[date] ? ` (${HOMESCHOOLING_HALF_DAY_SLOTS.find(slot => slot.value === child.selectedSessionSlots?.[date])?.label || child.selectedSessionSlots[date]})` : ''}`)
                                 .join(', ')
                           }
                         </div>

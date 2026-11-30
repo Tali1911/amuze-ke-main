@@ -6,6 +6,9 @@ export interface CampChild {
   selectedDays: string[]; // Deprecated: For backward compatibility
   selectedDates: string[]; // Array of YYYY-MM-DD dates
   selectedSessions: string[] | Record<string, 'half' | 'full'>; // Array (old) or keyed by date (new)
+  /** Homeschooling half-day time slot and booked rate, keyed by YYYY-MM-DD. */
+  selectedSessionSlots?: Record<string, string>;
+  selectedSessionRates?: Record<string, number>;
   price: number;
   activityType?: 'camp' | 'archery'; // 'archery' for Ngong Sanctuary archery-only sessions
 }

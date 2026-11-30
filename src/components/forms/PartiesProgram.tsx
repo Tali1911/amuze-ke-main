@@ -27,6 +27,16 @@ import { performSecurityChecks, recordSubmission } from "@/services/formSecurity
 import { usePartiesPageConfig } from "@/hooks/usePartiesPageConfig";
 import DynamicMedia from "@/components/content/DynamicMedia";
 import RegistrationPageSkeleton from "@/components/skeletons/RegistrationPageSkeleton";
+import {
+  CUSTOM_LOCATION_MAX,
+  OTHER_LOCATION,
+  OTHER_LOCATION_LABEL,
+  PARTY_LOCATIONS,
+  customLocationError,
+  locationDisplay,
+  normalizeCustomLocation,
+  partyHeadcountError,
+} from "@/utils/eventBookingDetails";
 
 const childSchema = z.object({
   childName: z.string().min(1, "Child name is required").max(100),
@@ -34,11 +44,17 @@ const childSchema = z.object({
   specialNeeds: z.string().max(500).optional(),
 });
 
-const partiesSchema = z.object({
+const partiesSchema = z
+  .object({
   occasion: z.enum(["birthday", "anniversary", "reunion", "other"]),
   parentName: z.string().min(1, "Parent/Organizer name is required").max(100),
   children: z.array(childSchema).min(1, "At least one child is required"),
-  guestsNumber: z.string().min(1, "Number of guests is required"),
+  guestsNumber: z
+    .string()
+    .superRefine((value, ctx) => {
+      const message = partyHeadcountError(value);
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    }),
   packageType: z.enum(["half-day", "full-day"]),
   eventTiming: z.enum(["day", "night", "both"], { required_error: "Event timing is required" }),
   eventDate: z.date({ required_error: "Event date is required" }),
@@ -50,7 +66,8 @@ const partiesSchema = z.object({
     .string()
     .min(1, "End time is required")
     .regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Invalid time format"),
-  location: z.enum(["karura-f", "tigoni"]),
+  location: z.enum(["karura-f", "tigoni", "other"], { required_error: "Please select a location" }),
+  customLocation: z.string().max(CUSTOM_LOCATION_MAX).optional(),
   decor: z.boolean().default(false),
   catering: z.boolean().default(false),
   photography: z.boolean().default(false),
@@ -61,7 +78,11 @@ const partiesSchema = z.object({
   participationConsent: z.literal(true, {
     errorMap: () => ({ message: "You must read and accept the participation form" }),
   }),
-});
+  })
+  .superRefine((data, ctx) => {
+    const message = customLocationError(data.location, data.customLocation);
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["customLocation"] });
+  });
 
 type PartiesFormData = z.infer<typeof partiesSchema>;
 
@@ -150,7 +171,7 @@ const PartiesProgram = () => {
     control,
     watch,
     reset,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isSubmitted },
   } = useForm<PartiesFormData>({
     resolver: zodResolver(partiesSchema),
     defaultValues: {
@@ -173,6 +194,11 @@ const PartiesProgram = () => {
   });
 
   const consent = watch("consent");
+  const selectedLocation = watch("location");
+  // Shown as soon as a submit is attempted, alongside the other field messages.
+  const venueError =
+    errors.customLocation?.message ||
+    (isSubmitted ? customLocationError(selectedLocation, watch("customLocation")) : null);
 
   // Benefits dialog for non-signed-in users
   useEffect(() => {
@@ -218,6 +244,10 @@ const PartiesProgram = () => {
     try {
       const { partiesService } = await import("@/services/programRegistrationService");
       const registration = await partiesService.create(data);
+      const venue = locationDisplay(
+        { location: data.location, custom_location: normalizeCustomLocation(data.location, data.customLocation) },
+        "parties",
+      );
 
       await leadsService.createLead({
         full_name: data.parentName,
@@ -240,6 +270,9 @@ const PartiesProgram = () => {
             packageType: data.packageType,
             eventTiming: data.eventTiming,
             guestsNumber: data.guestsNumber,
+            expectedPeople: data.guestsNumber,
+            location: venue.label,
+            clientVenue: venue.isClientVenue ? venue.label : undefined,
             eventDate: data.eventDate,
             startTime: data.startTime,
             endTime: data.endTime,
@@ -514,15 +547,19 @@ const PartiesProgram = () => {
 
               <div>
                 <Label htmlFor="guestsNumber" className="text-base font-medium">
-                  Number of Guests *
+                  Expected Number of People *
                 </Label>
                 <Input
                   id="guestsNumber"
                   {...register("guestsNumber")}
                   type="number"
+                  inputMode="numeric"
                   className="mt-2"
-                  placeholder="Total number of guests (10-50)"
+                  placeholder="e.g. 25"
                 />
+                <p className="text-sm text-muted-foreground mt-1">
+                  Everyone attending, children and adults together.
+                </p>
                 {errors.guestsNumber && <p className="text-destructive text-sm mt-1">{errors.guestsNumber.message}</p>}
               </div>
 
@@ -590,17 +627,43 @@ const PartiesProgram = () => {
 
               <div>
                 <Label className="text-base font-medium">Location *</Label>
-                <Select onValueChange={(value) => setValue("location", value as any)}>
-                  <SelectTrigger className="mt-2">
+                <Select
+                  value={selectedLocation ?? ""}
+                  onValueChange={(value) => setValue("location", value as any, { shouldValidate: true })}
+                >
+                  <SelectTrigger className="mt-2" aria-label="Location">
                     <SelectValue placeholder="Select location" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="karura-f">Karura Gate F</SelectItem>
-                    <SelectItem value="tigoni">Tigoni</SelectItem>
+                    {Object.entries(PARTY_LOCATIONS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={OTHER_LOCATION}>{OTHER_LOCATION_LABEL}</SelectItem>
                   </SelectContent>
                 </Select>
                 {errors.location && <p className="text-destructive text-sm mt-1">{errors.location.message}</p>}
               </div>
+
+              {selectedLocation === OTHER_LOCATION && (
+                <div>
+                  <Label htmlFor="customLocation" className="text-base font-medium">
+                    Your preferred location *
+                  </Label>
+                  <Input
+                    id="customLocation"
+                    {...register("customLocation")}
+                    maxLength={CUSTOM_LOCATION_MAX}
+                    className="mt-2"
+                    placeholder="Venue name, area or address"
+                  />
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Our team will contact you to confirm we can host at this venue.
+                  </p>
+                  {venueError && <p className="text-destructive text-sm mt-1">{venueError}</p>}
+                </div>
+              )}
 
               <div>
                 <Label className="text-base font-medium">Add-Ons</Label>

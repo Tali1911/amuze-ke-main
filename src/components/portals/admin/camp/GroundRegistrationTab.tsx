@@ -26,12 +26,17 @@ import { QRCodeDownloadModal } from '@/components/camp/QRCodeDownloadModal';
 import { CampRegistration } from '@/types/campRegistration';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
 import { performSecurityChecks, recordSubmission } from '@/services/formSecurityService';
+import { useHomeschoolingPageConfig } from '@/hooks/useHomeschoolingPageConfig';
+import { useCampDatesForLocation } from '@/hooks/useCampDatesForLocation';
+import { getKenyaToday } from '@/utils/publishedProgramDates';
+import { homeschoolingRates, homeschoolingSessions, HOMESCHOOLING_HALF_DAY_SLOTS } from '@/utils/homeschoolingSessions';
 import { ParticipationConsentDialog } from '@/components/forms/ParticipationConsentDialog';
 
 const childSchema = z.object({
   childName: z.string().trim().min(2, 'Name must be at least 2 characters').max(100, 'Name too long'),
   ageRange: z.string().min(1, 'Age range is required'),
   specialNeeds: z.string().max(500, 'Description too long').optional(),
+  sessionSlot: z.enum(['morning', 'afternoon']).default('morning'),
   selectedSessions: z.array(z.string()).min(0), // Can be empty for multi-day (per-date sessions stored separately)
   price: z.number().min(0)
 });
@@ -63,6 +68,7 @@ const CAMP_TYPES = [
   { value: 'end-year', label: 'End Year Camp' },
   { value: 'day-camps', label: 'Day Camps' },
   { value: 'little-forest', label: 'Little Explorers' },
+  { value: 'homeschooling', label: 'Homeschooling' },
 ];
 
 const LOCATIONS = ['Kurura Gate F', 'Ngong Sanctuary'];
@@ -115,6 +121,7 @@ export const GroundRegistrationTab: React.FC = () => {
         childName: '',
         ageRange: '',
         specialNeeds: '',
+        sessionSlot: 'morning',
         selectedSessions: [],
         price: 0
       }],
@@ -131,8 +138,18 @@ export const GroundRegistrationTab: React.FC = () => {
   const children = watch('children');
   const campType = watch('campType');
   const amountPaid = watch('amountPaid') || 0;
+  const { config } = useHomeschoolingPageConfig();
+  const homeschoolRates = homeschoolingRates(config?.packages);
+  const { dates: publishedDates, isLoading: datesLoading } = useCampDatesForLocation(
+    campType === 'homeschooling' ? campType : undefined, selectedLocation, [], { calendarOnly: true },
+  );
+  useEffect(() => {
+    if (campType !== 'homeschooling' || datesLoading) return;
+    setBookingDates(previous => previous.filter(date => publishedDates.includes(format(date, 'yyyy-MM-dd'))));
+  }, [campType, datesLoading, publishedDates]);
 
   const getSessionsForLocation = () => {
+    if (campType === 'homeschooling') return homeschoolingSessions(homeschoolRates);
     if (campType === 'little-forest') return SESSIONS_LITTLE_EXPLORERS;
     return selectedLocation === 'Ngong Sanctuary' ? SESSIONS_NGONG : SESSIONS_KARURA;
   };
@@ -148,7 +165,7 @@ export const GroundRegistrationTab: React.FC = () => {
       const childDateSessions = perDateSessions[childIndex] || {};
       let total = 0;
       for (const date of bookingDates) {
-        const dateStr = date.toISOString().split('T')[0];
+        const dateStr = format(date, 'yyyy-MM-dd');
         const sessionType = childDateSessions[dateStr] || (sessions[0]?.value || 'full');
         const price = sessions.find(s => s.value === sessionType)?.price || 0;
         total += price;
@@ -203,6 +220,9 @@ export const GroundRegistrationTab: React.FC = () => {
   // belong to the active catalog (e.g. 'half' lingering after switching to Little Explorers).
   useEffect(() => {
     const validValues = getSessionsForLocation().map(s => s.value);
+    setPerDateSessions(previous => Object.fromEntries(Object.entries(previous).map(([index, dates]) => [index,
+      Object.fromEntries(Object.entries(dates).filter(([, session]) => validValues.includes(session))),
+    ])));
     (children || []).forEach((child, idx) => {
       const filtered = (child?.selectedSessions || []).filter(s => validValues.includes(s));
       if (filtered.length !== (child?.selectedSessions || []).length) {
@@ -253,6 +273,7 @@ export const GroundRegistrationTab: React.FC = () => {
         childName: c.childName || '',
         ageRange: c.ageRange || '',
         specialNeeds: c.specialNeeds || '',
+        sessionSlot: 'morning' as const,
         selectedSessions: [],
         price: 0
       }));
@@ -274,6 +295,12 @@ export const GroundRegistrationTab: React.FC = () => {
       return;
     }
 
+
+    if (data.campType === 'homeschooling' && registrationMode === 'book_future' &&
+      (datesLoading || bookingDates.some(date => !publishedDates.includes(format(date, 'yyyy-MM-dd'))))) {
+      toast.error('Select only published Homeschooling session dates.');
+      return;
+    }
 
     // Validate sessions: for single-day or walk-in, require at least one session per child
     if (!(registrationMode === 'book_future' && bookingDates.length > 1)) {
@@ -303,13 +330,13 @@ export const GroundRegistrationTab: React.FC = () => {
         location: selectedLocation,
         emergency_contact: `${data.emergencyContact} (${data.emergencyPhone})`,
         children: data.children.map((child, childIdx) => {
-          const today = new Date().toISOString().split('T')[0];
+          const today = getKenyaToday();
           let actualDates: string[] = [];
 
           if (registrationMode === 'walkin_today') {
             actualDates = [today];
           } else {
-            actualDates = bookingDates.map(d => d.toISOString().split('T')[0]);
+            actualDates = bookingDates.map(d => format(d, 'yyyy-MM-dd'));
           }
 
           // Build per-date session map
@@ -341,6 +368,10 @@ export const GroundRegistrationTab: React.FC = () => {
             selectedDays: actualDates.map((_, i) => `Day ${i + 1}`),
             selectedDates: actualDates,
             selectedSessions: sessionData,
+            ...(data.campType === 'homeschooling' ? {
+              selectedSessionSlots: Object.fromEntries(actualDates.filter(date => sessionData[date] === 'half').map(date => [date, child.sessionSlot])),
+              selectedSessionRates: Object.fromEntries(actualDates.map(date => [date, sessionData[date] === 'half' ? homeschoolRates.half : homeschoolRates.full])),
+            } : {}),
             price: calculateChildPrice(childIdx)
           };
         }),
@@ -420,7 +451,7 @@ export const GroundRegistrationTab: React.FC = () => {
                 registration.id,
                 child.childName,
                 user?.id || '',
-                new Date().toISOString().split('T')[0],
+                getKenyaToday(),
                 'Auto check-in from ground registration (walk-in today)'
               );
             }
@@ -447,13 +478,14 @@ export const GroundRegistrationTab: React.FC = () => {
                   registrationId: registration.id,
                   registrationNumber: registration.registration_number,
                   location: selectedLocation,
-                  children: data.children.map(child => ({
+                  children: registration.children.map(child => ({
                     childName: child.childName,
                     ageRange: child.ageRange,
                     selectedDates: registrationMode === 'walkin_today'
-                      ? [new Date().toISOString().split('T')[0]]
-                      : bookingDates.map(d => d.toISOString().split('T')[0]),
+                      ? [getKenyaToday()]
+                      : bookingDates.map(d => format(d, 'yyyy-MM-dd')),
                     selectedSessions: child.selectedSessions,
+                    selectedSessionSlots: child.selectedSessionSlots,
                     price: child.price,
                   })),
                 },
@@ -551,7 +583,8 @@ export const GroundRegistrationTab: React.FC = () => {
                         mode="multiple"
                         selected={bookingDates}
                         onSelect={(dates) => setBookingDates(dates || [])}
-                        disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
+                        disabled={(date) => format(date, 'yyyy-MM-dd') < getKenyaToday() ||
+                          (campType === 'homeschooling' && (datesLoading || !publishedDates.includes(format(date, 'yyyy-MM-dd'))))}
                         initialFocus
                         className={cn("p-3 pointer-events-auto")}
                       />
@@ -567,6 +600,9 @@ export const GroundRegistrationTab: React.FC = () => {
                           </span>
                         ))}
                     </div>
+                  )}
+                  {campType === 'homeschooling' && (
+                    <p className="text-xs text-muted-foreground mt-1">{datesLoading ? 'Loading published sessions…' : publishedDates.length === 0 ? 'No upcoming Homeschooling sessions published for this location.' : 'Published Homeschooling sessions only.'}</p>
                   )}
                   {bookingDates.length === 0 && (
                     <p className="text-xs text-muted-foreground mt-1">Click multiple dates on the calendar to select them</p>
@@ -646,7 +682,7 @@ export const GroundRegistrationTab: React.FC = () => {
                   <Label htmlFor="campType">Camp Type *</Label>
                   <Select onValueChange={(value) => setValue('campType', value)}>
                     <SelectTrigger><SelectValue placeholder="Select camp type" /></SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="max-h-[min(24rem,var(--radix-select-content-available-height))]">
                       {CAMP_TYPES.map(camp => (
                         <SelectItem key={camp.value} value={camp.value}>{camp.label}</SelectItem>
                       ))}
@@ -680,6 +716,7 @@ export const GroundRegistrationTab: React.FC = () => {
                     childName: '',
                     ageRange: '',
                     specialNeeds: '',
+                    sessionSlot: 'morning',
                     selectedSessions: [],
                     price: 0
                   })}
@@ -730,6 +767,15 @@ export const GroundRegistrationTab: React.FC = () => {
                         rows={2}
                       />
                     </div>
+                    {campType === 'homeschooling' && (
+                      <div className="md:col-span-2">
+                        <Label>Half-Day Time Slot</Label>
+                        <Select value={children[index]?.sessionSlot || 'morning'} onValueChange={value => setValue(`children.${index}.sessionSlot`, value as 'morning' | 'afternoon')}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>{HOMESCHOOLING_HALF_DAY_SLOTS.map(slot => <SelectItem key={slot.value} value={slot.value}>{slot.label}</SelectItem>)}</SelectContent>
+                        </Select>
+                      </div>
+                    )}
                     {/* Session selection: per-date for multi-day, global for single-day */}
                     {registrationMode === 'book_future' && bookingDates.length > 1 ? (
                       <div className="md:col-span-2">
@@ -738,19 +784,19 @@ export const GroundRegistrationTab: React.FC = () => {
                           {bookingDates
                             .sort((a, b) => a.getTime() - b.getTime())
                             .map(date => {
-                              const dateStr = date.toISOString().split('T')[0];
+                              const dateStr = format(date, 'yyyy-MM-dd');
                               const currentSession = perDateSessions[index]?.[dateStr] || getSessionsForLocation()[0]?.value || 'full';
                               return (
-                                <div key={dateStr} className="flex items-center gap-2 p-2 rounded border bg-background">
+                                <div key={dateStr} className="flex flex-wrap items-center gap-2 p-2 rounded border bg-background">
                                   <span className="text-sm font-medium min-w-[100px]">{format(date, 'EEE, MMM d')}</span>
-                                  <div className="flex gap-1 flex-1">
+                                  <div className="flex flex-wrap gap-1 flex-1">
                                     {getSessionsForLocation().map(session => (
                                       <Button
                                         key={session.value}
                                         type="button"
                                         variant={currentSession === session.value ? 'default' : 'outline'}
                                         size="sm"
-                                        className="text-xs flex-1"
+                                        className="text-xs flex-1 h-auto whitespace-normal min-h-9"
                                         onClick={() => setDateSession(index, dateStr, session.value)}
                                       >
                                         {session.label} - KES {session.price}

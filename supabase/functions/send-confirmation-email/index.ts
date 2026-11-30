@@ -4,6 +4,16 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { Resend } from "npm:resend@2.0.0";
 import QRCode from "npm:qrcode@1.5.3";
 
+// Party and Team Building bookings may name the client's own venue; it is client-typed text, so escape it.
+const escapeHtml = (value: unknown) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+const DEFAULT_VENUE_TEXT = "Sigiria Karura Forest Gate F entrance (Sigiria coffee house), Nairobi";
+const eventVenueText = (details: any) =>
+  typeof details?.clientVenue === "string" && details.clientVenue.trim()
+    ? `${escapeHtml(details.clientVenue.trim().slice(0, 200))} (your chosen venue, to be confirmed by our team)`
+    : DEFAULT_VENUE_TEXT;
+
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -246,7 +256,7 @@ const handler = async (req: Request): Promise<Response> => {
             <ul style="padding-left: 20px;">
               <li><strong>Focus:</strong> Corporate team building and bonding</li>
               <li><strong>Activities:</strong> Challenge courses, problem-solving activities, outdoor adventures</li>
-              <li><strong>Location:</strong> Sigiria Karura Forest Gate F entrance (Sigiria coffee house), Nairobi</li>
+              <li><strong>Location:</strong> ${eventVenueText(registrationDetails)}</li>
             </ul>
           </div>
         `;
@@ -258,7 +268,7 @@ const handler = async (req: Request): Promise<Response> => {
             <ul style="padding-left: 20px;">
               <li><strong>Type:</strong> Birthday parties and special celebrations</li>
               <li><strong>Activities:</strong> Games, nature activities, customized experiences</li>
-              <li><strong>Location:</strong> Sigiria Karura Forest Gate F entrance (Sigiria coffee house), Nairobi</li>
+              <li><strong>Location:</strong> ${eventVenueText(registrationDetails)}</li>
             </ul>
           </div>
         `;
@@ -480,7 +490,7 @@ const handler = async (req: Request): Promise<Response> => {
                 <strong>📧 Email:</strong> info@amusekenya.co.ke<br>
                 <strong>📞 Phone:</strong> +254 114 705 763<br>
                 <strong>🌐 Website:</strong> <a href="https://amusekenya.co.ke" style="color: #2d5016;">amusekenya.co.ke</a><br>
-                <strong>📍 Location:</strong> ${["day-camps", "holiday-camp", "little-forest"].includes(programType) && registrationDetails?.location && registrationDetails.location.toLowerCase().includes("ngong") ? registrationDetails.location + ", Nairobi" : "Sigiria Karura Forest Gate F entrance (Sigiria coffee house), Nairobi"}
+                <strong>📍 Location:</strong> ${["day-camps", "holiday-camp", "little-forest"].includes(programType) && registrationDetails?.location && registrationDetails.location.toLowerCase().includes("ngong") ? registrationDetails.location + ", Nairobi" : ["parties", "team-building"].includes(programType) ? eventVenueText(registrationDetails) : "Sigiria Karura Forest Gate F entrance (Sigiria coffee house), Nairobi"}
               </p>
             </div>
           </div>

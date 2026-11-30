@@ -1,4 +1,5 @@
 import { format, differenceInCalendarDays } from 'date-fns';
+import { homeschoolingDayRate } from '@/utils/homeschoolingSessions';
 import { parseLocalDate } from '@/utils/dateUtils';
 
 export interface StatementRegistration {
@@ -220,13 +221,17 @@ const visitRate = (registration: StatementRegistration, visit: StatementAttendan
   const sessions = child?.selectedSessions;
   if (sessions && !Array.isArray(sessions) && typeof sessions === 'object') {
     const session = (sessions as Record<string, string>)[dateKey];
+    if (registration.camp_type === 'homeschooling' && (session === 'half' || session === 'full')) {
+      const rates = child?.selectedSessionRates as Record<string, number> | undefined;
+      return { amount: homeschoolingDayRate(session, rates?.[dateKey]), label: session === 'half' ? 'Half Day' : 'Full Day' };
+    }
     if (session === 'half') return { amount: HALF_DAY_RATE, label: 'Half Day' };
     if (session === 'full') return { amount: FULL_DAY_RATE, label: 'Full Day' };
   }
   const dates = Array.isArray(child?.selectedDates) ? (child?.selectedDates as unknown[]).length : 0;
   const price = money(child?.price);
   if (price > 0 && dates > 0) return { amount: Math.round(price / dates), label: 'Day session' };
-  return { amount: FULL_DAY_RATE, label: 'Full Day' };
+  return { amount: registration.camp_type === 'homeschooling' ? homeschoolingDayRate('full') : FULL_DAY_RATE, label: 'Full Day' };
 };
 
 

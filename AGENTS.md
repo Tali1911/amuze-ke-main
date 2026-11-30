@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Ground Homeschooling uses homeschoolingSessions for CMS-aware rates, canonical half/full sessions, and date-keyed slot/rate snapshots; future dates use the published-calendar hook so attendance and statements retain the booked price without changing camp tariffs.
+
 - Camp registration loading uses a shared status component and request-scoped progress hook; completion is reported only after registrations and required attendance data finish, so partial totals are never labelled complete.- Portal tab delegation lives in the staff_tab_access table (staff rule > department rule > role defaults); tabs from another portal use the id "PORTAL:tabId" and RoleBasedPortal renders the owning portal, so delegation reuses existing screens instead of duplicating them.
 - Camp form CMS entries use `${campType}-form` slugs; missing seasonal entries remain editable from defaults and persist through the existing content_items upsert so public routes retain their camp-type mapping.
 - Parent corrections and child splits use approved-staff, transactional SQL functions with stale-record checks; match finance snapshots by registration links, never shared contacts, to prevent cross-family changes.
@@ -12,3 +14,5 @@
 
 - Calendar event locations are free text; publishedProgramDates.normalizeProgramLocation maps venue spellings to the form venue keys before matching, so a typed address never hides published dates.
 - Budget usage reports derive spend from linked expenses via budgetUsage helpers (approved and paid claims only) and load them with a throwing, paginated query; never report from the cached budgets.spent_amount or a partial list, so screen, PDF and CSV totals always equal the listed rows.
+- QR check-in summaries share QRCheckInPaymentDialog and qrCheckInPayment; refresh the complete family ledger after check-in and display remaining credit separately from booking payment status to avoid stale credit or silently marking bookings paid.
+- Party and Team Building headcount, venue labels, client-venue storage and export columns go through eventBookingDetails; custom_location is sent only when location is "other", so listed-venue bookings never depend on that column and labels never drift between forms, staff view and exports.

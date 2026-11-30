@@ -2,6 +2,7 @@ import { CampRegistration } from '@/types/campRegistration';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { saveAs } from 'file-saver';
+import { EVENT_EXPORT_HEADERS, eventExportCells, eventProgramFromName } from '@/utils/eventBookingDetails';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
 
@@ -188,6 +189,8 @@ export const exportService = {
     if (registrations[0]?.school_name) headers.splice(1, 0, 'School Name');
     if (registrations[0]?.participants) headers.push('Participants Count');
     if (registrations[0]?.children) headers.push('Children Count');
+    const eventProgram = eventProgramFromName(programType);
+    if (eventProgram) headers.push(...EVENT_EXPORT_HEADERS);
 
     const rows = registrations.map(reg => {
       const row = [
@@ -203,13 +206,14 @@ export const exportService = {
       if (reg.school_name) row.splice(1, 0, reg.school_name);
       if (reg.participants) row.push(reg.participants.length || 0);
       if (reg.children) row.push(reg.children.length || 0);
+      if (eventProgram) row.push(...eventExportCells(reg, eventProgram));
 
       return row;
     });
 
     const csvContent = [
       headers.join(','),
-      ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
+      ...rows.map(row => row.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
     ].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -219,7 +223,9 @@ export const exportService = {
 
   // Export program registrations to PDF
   exportProgramToPDF: (registrations: any[], programType: string, filename?: string) => {
-    const doc = new jsPDF();
+    const eventProgram = eventProgramFromName(programType);
+    // Event bookings carry four extra columns, so they print on a landscape page.
+    const doc = eventProgram ? new jsPDF({ orientation: 'landscape' }) : new jsPDF();
     
     doc.setFontSize(18);
     doc.text(`${programType} Registrations`, 14, 20);
@@ -234,10 +240,11 @@ export const exportService = {
       reg.email,
       reg.status,
       new Date(reg.created_at).toLocaleDateString(),
+      ...(eventProgram ? eventExportCells(reg, eventProgram) : []),
     ]);
 
     autoTable(doc, {
-      head: [['ID', 'Name', 'Email', 'Status', 'Date']],
+      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(eventProgram ? EVENT_EXPORT_HEADERS : [])]],
       body: tableData,
       startY: 40,
       styles: { fontSize: 8, cellPadding: 2 },

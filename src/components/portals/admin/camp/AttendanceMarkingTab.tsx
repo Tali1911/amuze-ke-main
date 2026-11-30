@@ -26,6 +26,7 @@ import { CampRegistration, CampChild } from '@/types/campRegistration';
 import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
 import { QRScannerDialog } from '@/components/attendance/QRScannerDialog';
+import { QRCheckInPaymentDialog, type QRCheckInResult } from '@/components/attendance/QRCheckInPaymentDialog';
 import { format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { displayLocation } from '@/lib/locationDisplay';
@@ -51,6 +52,7 @@ export const AttendanceMarkingTab: React.FC = () => {
   const { progress, begin } = useRegistrationLoadProgress();
   const [attendanceStatus, setAttendanceStatus] = useState<Record<string, any>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [qrResult, setQRResult] = useState<QRCheckInResult | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [sendEmailNotifications, setSendEmailNotifications] = useState(false);
   const [confirmCheckoutOpen, setConfirmCheckoutOpen] = useState(false);
@@ -333,6 +335,11 @@ export const AttendanceMarkingTab: React.FC = () => {
         } else { alreadyCheckedInCount++; }
       }
       setScannerOpen(false);
+      setQRResult({ registration, message: [
+        `${checkedInCount} checked in`,
+        `${alreadyCheckedInCount} already checked in`,
+        `${notExpectedCount} not booked for ${selectedDate}`,
+      ].join(' · ') });
 
       if (checkedInCount > 0) {
         let message = `Checked in ${checkedInCount} child${checkedInCount !== 1 ? 'ren' : ''} from ${registration.registration_number}`;
@@ -767,6 +774,7 @@ export const AttendanceMarkingTab: React.FC = () => {
       </Card>
 
       <QRScannerDialog open={scannerOpen} onClose={() => setScannerOpen(false)} onScanSuccess={handleQRScan} />
+      {qrResult && <QRCheckInPaymentDialog result={qrResult} onClose={() => setQRResult(null)} />}
 
       <AlertDialog
         open={confirmCheckoutOpen}

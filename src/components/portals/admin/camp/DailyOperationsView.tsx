@@ -26,6 +26,7 @@ import { CampRegistration } from '@/types/campRegistration';
 import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
 import { QRScannerDialog } from '@/components/attendance/QRScannerDialog';
+import { QRCheckInPaymentDialog, type QRCheckInResult } from '@/components/attendance/QRCheckInPaymentDialog';
 import { QuickGroundRegistration } from './QuickGroundRegistration';
 import { promptForPaymentMethod } from '@/utils/promptPaymentMethod';
 import { useRegistrationLoadProgress } from '@/hooks/useRegistrationLoadProgress';
@@ -58,6 +59,7 @@ export const DailyOperationsView: React.FC = () => {
   const { progress, begin } = useRegistrationLoadProgress();
   const [attendanceStatus, setAttendanceStatus] = useState<Record<string, any>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [qrResult, setQRResult] = useState<QRCheckInResult | null>(null);
   const [activityTarget, setActivityTarget] = useState<ExtraActivityTarget | null>(null);
   const [groundRegOpen, setGroundRegOpen] = useState(false);
   const [confirmCheckoutOpen, setConfirmCheckoutOpen] = useState(false);
@@ -350,6 +352,9 @@ export const DailyOperationsView: React.FC = () => {
       }
 
       setScannerOpen(false);
+      setQRResult({ registration, message: checkedInCount > 0
+        ? `Checked in ${checkedInCount} child(ren) from ${registration.registration_number}`
+        : 'All children already checked in' });
       if (checkedInCount > 0) {
         toast.success(`Checked in ${checkedInCount} child(ren) from ${registration.registration_number}`);
         loadTodaysRegistrations();
@@ -637,6 +642,7 @@ export const DailyOperationsView: React.FC = () => {
       </Card>
 
       <ExtraActivitiesDialog target={activityTarget} onClose={() => setActivityTarget(null)} />
+      {qrResult && <QRCheckInPaymentDialog result={qrResult} onClose={() => setQRResult(null)} />}
 
       <QRScannerDialog
         open={scannerOpen}

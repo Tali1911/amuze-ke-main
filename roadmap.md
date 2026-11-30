@@ -1,4 +1,7 @@
 - [x] Add record counts and partial/complete/error status to All, Attendance, and Daily Ops.
+- [x] Add QR check-in payment popups to Daily Operations and Attendance, keeping booking payment status separate from verified remaining family prepayment.
+- [x] Verify QR popup rules and desktop/mobile rendering — 7 QR payment tests and 13 family-credit regressions pass; isolated popup fixtures verify all payment/credit/error states and closing at 1280×1800, 880×495 and 390×844 with no runtime errors.
+- [ ] Verify QR check-in popups with real staff scans in Daily Operations and Attendance — external app staff session unavailable in the sandbox; no customer attendance or payment records were changed.
 - [x] Check compilation, lint, patch formatting, and browser-rendered loading states; compilation and new-file lint pass, repository lint has existing failures.
 - [ ] Verify live signed-in tab loads — blocked because the external project's preview login is not available in the sandbox.
 - [x] Add page-matched seasonal camp forms to the CMS list, with default-prefilled editors and an Add Camp Form action.
@@ -26,3 +29,8 @@
 - [x] Show available family prepayment in Daily Operations and refresh after attendance, activity and payment changes.
 - [x] Test advance-payment reduction, cross-camp/activity use, exhausted credit and unavailable balances — 13 credit tests, 20 activity tests and 44 parent reconciliation regressions pass; actual staff components verify check-in reduction and KES 500 payment save/readback with isolated fixtures on desktop/mobile.
 - [ ] Verify prepaid balances with real staff records — external app session unavailable; live Accounts → Pending Collections / Client Statements and Daily Operations remain unverified. No new SQL is required; the existing approved-staff helper and finance access must already be active.
+- [x] Add Homeschooling to full and quick ground registration with session slots, pricing, published future dates, and consistent statement/detail rates.
+- [x] Verify Homeschooling ground-registration rules — 59 finance/date/payment tests pass; isolated full, quick, partial-payment and published multi-date save/readback flows pass at 895×495 and mobile with no runtime errors. New helper/test lint and automatic build checks pass; legacy component lint errors remain unchanged.
+- [ ] Verify real staff Homeschooling ground-registration submission — /admin requires the external application's login, and the sandbox cannot supply a staff session; no customer records were changed.
+- [x] Party and Team Building: expected headcount validation, client-chosen venue, staff Event Details, list summary and CSV/PDF columns.
+- [ ] Activate client-chosen venues — run supabase/legacy-sql/20261130_event_custom_location.sql on the hosted database; until then only listed locations submit. Redeploy send-confirmation-email for the venue to show in emails.

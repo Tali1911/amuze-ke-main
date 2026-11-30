@@ -1,4 +1,11 @@
 import { supabase } from '@/integrations/supabase/client';
+import { normalizeCustomLocation, toEventDateValue } from '@/utils/eventBookingDetails';
+
+// Sent only when the client names their own venue, so listed-location bookings never depend on the custom_location column.
+const clientVenue = (data: any) => {
+  const custom_location = normalizeCustomLocation(data.location, data.customLocation);
+  return custom_location ? { custom_location } : {};
+};
 
 // Kenyan Experiences Service
 export const kenyanExperiencesService = {
@@ -206,8 +213,9 @@ export const teamBuildingService = {
       children_number: data.childrenNumber,
       age_range: data.ageRange,
       package: data.package,
-      event_date: data.eventDate instanceof Date ? data.eventDate.toISOString() : data.eventDate,
+      event_date: toEventDateValue(data.eventDate),
       location: data.location,
+      ...clientVenue(data),
       decor: data.decor || false,
       catering: data.catering || false,
       email: data.email,
@@ -272,8 +280,9 @@ export const partiesService = {
       children: data.children,
       guests_number: data.guestsNumber,
       package_type: data.packageType,
-      event_date: data.eventDate instanceof Date ? data.eventDate.toISOString() : data.eventDate,
+      event_date: toEventDateValue(data.eventDate),
       location: data.location,
+      ...clientVenue(data),
       decor: data.decor || false,
       catering: data.catering || false,
       photography: data.photography || false,

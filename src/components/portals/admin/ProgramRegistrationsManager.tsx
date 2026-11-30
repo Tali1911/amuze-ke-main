@@ -12,7 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
 import { 
   Eye, CheckCircle, XCircle, Search, Download, FileText, 
-  ChevronDown, ChevronUp, Filter, BarChart3, Calendar
+  ChevronDown, ChevronUp, Filter, BarChart3, Calendar, Users, MapPin
 } from 'lucide-react';
 import {
   kenyanExperiencesService,
@@ -22,6 +22,7 @@ import {
   partiesService
 } from '@/services/programRegistrationService';
 import { exportService } from '@/services/exportService';
+import { eventBookingSummary, eventProgramFromTab } from '@/utils/eventBookingDetails';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export const ProgramRegistrationsManager = () => {
@@ -35,6 +36,7 @@ export const ProgramRegistrationsManager = () => {
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const eventProgram = eventProgramFromTab(activeTab);
 
   useEffect(() => {
     loadRegistrations();
@@ -205,7 +207,8 @@ export const ProgramRegistrationsManager = () => {
       reg.phone?.includes(searchTerm) ||
       (reg.parent_name && reg.parent_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (reg.parent_leader && reg.parent_leader.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (reg.school_name && reg.school_name.toLowerCase().includes(searchTerm.toLowerCase()));
+      (reg.school_name && reg.school_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (reg.custom_location && reg.custom_location.toLowerCase().includes(searchTerm.toLowerCase()));
 
     // Date range filter
     const regDate = new Date(reg.created_at);
@@ -217,6 +220,7 @@ export const ProgramRegistrationsManager = () => {
 
   const RegistrationDetails = ({ registration }: { registration: any }) => {
     const [note, setNote] = useState(registration.admin_notes || '');
+    const event = eventProgram ? eventBookingSummary(registration, eventProgram) : null;
 
     return (
       <div className="space-y-4">
@@ -225,6 +229,23 @@ export const ProgramRegistrationsManager = () => {
           <p><strong>Email:</strong> {registration.email}</p>
           <p><strong>Phone:</strong> {registration.phone}</p>
         </div>
+
+        {event && (
+          <div>
+            <h4 className="font-semibold mb-2">Event Details</h4>
+            <p><strong>Occasion:</strong> {event.occasion}</p>
+            <p><strong>Package:</strong> {event.packageLabel}</p>
+            <p><strong>Event Date:</strong> {event.eventDate}</p>
+            <p><strong>Expected People:</strong> {event.people.label}</p>
+            <p className="break-words">
+              <strong>Location:</strong> {event.location.label}
+              {event.location.isClientVenue && (
+                <Badge variant="outline" className="ml-2">Client venue</Badge>
+              )}
+            </p>
+            <p><strong>Add-Ons:</strong> {event.addOns.length ? event.addOns.join(', ') : 'None'}</p>
+          </div>
+        )}
 
         {registration.participants && (
           <div>
@@ -434,7 +455,7 @@ export const ProgramRegistrationsManager = () => {
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
             <Input
-              placeholder="Search by email, phone, or name..."
+              placeholder="Search by email, phone, name or venue..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-10"
@@ -594,6 +615,26 @@ export const ProgramRegistrationsManager = () => {
                           </div>
                           <p className="text-xs sm:text-sm text-muted-foreground truncate">{reg.email}</p>
                           <p className="text-xs sm:text-sm text-muted-foreground">{reg.phone}</p>
+                          {eventProgram && (() => {
+                            const event = eventBookingSummary(reg, eventProgram);
+                            return (
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs sm:text-sm">
+                                <span className="inline-flex items-center gap-1">
+                                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                                  {event.eventDate}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                                  {event.people.label}
+                                </span>
+                                <span className="inline-flex items-center gap-1 min-w-0">
+                                  <MapPin className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+                                  <span className="break-words min-w-0">{event.location.label}</span>
+                                </span>
+                                {event.location.isClientVenue && <Badge variant="outline">Client venue</Badge>}
+                              </div>
+                            );
+                          })()}
                           <p className="text-xs text-muted-foreground mt-1">
                             {new Date(reg.created_at).toLocaleDateString()}
                           </p>

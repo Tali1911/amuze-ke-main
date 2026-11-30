@@ -38,17 +38,38 @@ import { performSecurityChecks, recordSubmission } from "@/services/formSecurity
 import { useTeamBuildingPageConfig } from "@/hooks/useTeamBuildingPageConfig";
 import DynamicMedia from "@/components/content/DynamicMedia";
 import RegistrationPageSkeleton from "@/components/skeletons/RegistrationPageSkeleton";
+import {
+  CUSTOM_LOCATION_MAX,
+  OTHER_LOCATION,
+  OTHER_LOCATION_LABEL,
+  TEAM_BUILDING_LOCATIONS,
+  customLocationError,
+  locationDisplay,
+  normalizeCustomLocation,
+  teamHeadcountErrors,
+  teamHeadcountTotal,
+} from "@/utils/eventBookingDetails";
 
-const teamBuildingSchema = z.object({
+const teamBuildingSchema = z
+  .object({
   occasion: z.enum(["birthday", "family", "corporate"]),
-  adultsNumber: z.string().min(1, "Number of adults is required"),
-  childrenNumber: z.string().min(1, "Number of children is required"),
+  adultsNumber: z.string().superRefine((value, ctx) => {
+    const message = teamHeadcountErrors(value, "0").adults;
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  }),
+  childrenNumber: z.string().superRefine((value, ctx) => {
+    const message = teamHeadcountErrors("0", value).children;
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  }),
   ageRange: z.enum(["3-below", "4-6", "7-10", "11-13", "14-17", "18+"]),
   package: z.enum(["adventure", "bushcraft", "nature-carnival", "family-corporate"]),
   eventDate: z.date({
     required_error: "Event date is required",
   }),
-  location: z.enum(["karura-gate-f", "karura-gate-a", "tigoni", "ngong"]),
+  location: z.enum(["karura-gate-f", "karura-gate-a", "tigoni", "ngong", "other"], {
+    required_error: "Please select a location",
+  }),
+  customLocation: z.string().max(CUSTOM_LOCATION_MAX).optional(),
   decor: z.boolean().default(false),
   catering: z.boolean().default(false),
   email: z.string().email("Invalid email address"),
@@ -57,7 +78,14 @@ const teamBuildingSchema = z.object({
   participationConsent: z.literal(true, {
     errorMap: () => ({ message: "You must read and accept the participation form" }),
   }),
-});
+  })
+  .superRefine((data, ctx) => {
+    // Blocks the submit; the message itself is shown under the running total.
+    const headcount = teamHeadcountErrors(data.adultsNumber, data.childrenNumber);
+    if (headcount.total) ctx.addIssue({ code: z.ZodIssueCode.custom, message: headcount.total, path: ["totalExpected"] });
+    const venue = customLocationError(data.location, data.customLocation);
+    if (venue) ctx.addIssue({ code: z.ZodIssueCode.custom, message: venue, path: ["customLocation"] });
+  });
 
 type TeamBuildingFormData = z.infer<typeof teamBuildingSchema>;
 
@@ -194,7 +222,7 @@ const TeamBuildingProgram = () => {
     control,
     watch,
     reset,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isSubmitted },
   } = useForm<TeamBuildingFormData>({
     resolver: zodResolver(teamBuildingSchema),
     defaultValues: {
@@ -205,6 +233,13 @@ const TeamBuildingProgram = () => {
   });
 
   const consent = watch("consent");
+  const selectedLocation = watch("location");
+  const totalExpected = teamHeadcountTotal(watch("adultsNumber"), watch("childrenNumber"));
+  // Shown as soon as a submit is attempted, alongside the other field messages.
+  const venueError =
+    errors.customLocation?.message ||
+    (isSubmitted ? customLocationError(selectedLocation, watch("customLocation")) : null);
+  const totalError = isSubmitted && totalExpected === 0 ? "At least 1 person must be expected" : null;
 
   // Benefits dialog for non-signed-in users
   useEffect(() => {
@@ -246,6 +281,10 @@ const TeamBuildingProgram = () => {
     try {
       const { teamBuildingService } = await import("@/services/programRegistrationService");
       const registration = await teamBuildingService.create(data);
+      const venue = locationDisplay(
+        { location: data.location, custom_location: normalizeCustomLocation(data.location, data.customLocation) },
+        "team-building",
+      );
 
       await leadsService.createLead({
         full_name: "Team Building Inquiry",
@@ -266,7 +305,11 @@ const TeamBuildingProgram = () => {
             occasion: data.occasion,
             package: data.package,
             eventDate: data.eventDate,
-            location: data.location,
+            location: venue.label,
+            clientVenue: venue.isClientVenue ? venue.label : undefined,
+            adultsNumber: data.adultsNumber,
+            childrenNumber: data.childrenNumber,
+            expectedPeople: teamHeadcountTotal(data.adultsNumber, data.childrenNumber),
             registrationId: registration && "id" in registration ? registration.id : undefined,
           },
         },
@@ -510,6 +553,7 @@ const TeamBuildingProgram = () => {
                     id="adultsNumber"
                     {...register("adultsNumber")}
                     type="number"
+                    inputMode="numeric"
                     className="mt-2"
                     placeholder="Number of adults"
                   />
@@ -525,6 +569,7 @@ const TeamBuildingProgram = () => {
                     id="childrenNumber"
                     {...register("childrenNumber")}
                     type="number"
+                    inputMode="numeric"
                     className="mt-2"
                     placeholder="Number of children"
                   />
@@ -532,6 +577,12 @@ const TeamBuildingProgram = () => {
                     <p className="text-destructive text-sm mt-1">{errors.childrenNumber.message}</p>
                   )}
                 </div>
+                <p className="sm:col-span-2 text-sm text-muted-foreground" aria-live="polite">
+                  {totalExpected === null
+                    ? "Enter adults and children (use 0 if none) to see the total expected."
+                    : `Total expected: ${totalExpected} ${totalExpected === 1 ? "person" : "people"}`}
+                </p>
+                {totalError && <p className="sm:col-span-2 text-destructive text-sm">{totalError}</p>}
               </div>
 
               <div>
@@ -584,19 +635,43 @@ const TeamBuildingProgram = () => {
 
               <div>
                 <Label className="text-base font-medium">Location *</Label>
-                <Select onValueChange={(value) => setValue("location", value as any)}>
-                  <SelectTrigger className="mt-2">
+                <Select
+                  value={selectedLocation ?? ""}
+                  onValueChange={(value) => setValue("location", value as any, { shouldValidate: true })}
+                >
+                  <SelectTrigger className="mt-2" aria-label="Location">
                     <SelectValue placeholder="Select location" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="karura-gate-f">Karura Gate F</SelectItem>
-                    <SelectItem value="karura-gate-a">Karura Gate A</SelectItem>
-                    <SelectItem value="tigoni">Tigoni</SelectItem>
-                    <SelectItem value="ngong">Ngong</SelectItem>
+                    {Object.entries(TEAM_BUILDING_LOCATIONS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={OTHER_LOCATION}>{OTHER_LOCATION_LABEL}</SelectItem>
                   </SelectContent>
                 </Select>
                 {errors.location && <p className="text-destructive text-sm mt-1">{errors.location.message}</p>}
               </div>
+
+              {selectedLocation === OTHER_LOCATION && (
+                <div>
+                  <Label htmlFor="customLocation" className="text-base font-medium">
+                    Your preferred location *
+                  </Label>
+                  <Input
+                    id="customLocation"
+                    {...register("customLocation")}
+                    maxLength={CUSTOM_LOCATION_MAX}
+                    className="mt-2"
+                    placeholder="Venue name, area or address"
+                  />
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Our team will contact you to confirm we can host at this venue.
+                  </p>
+                  {venueError && <p className="text-destructive text-sm mt-1">{venueError}</p>}
+                </div>
+              )}
 
               <div>
                 <Label className="text-base font-medium">Add-Ons</Label>

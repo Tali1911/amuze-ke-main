@@ -146,6 +146,7 @@ const Footer = () => {
                 { label: 'Easter Camp', path: '/camps/easter' },
                 { label: 'Mid-Term Camp', path: '/camps/mid-term' },
                 { label: 'End of Year Camp', path: '/camps/end-year' },
+                { label: 'Weekend Tamasha', path: '/group-activities/weekend-tamasha' },
                 { label: 'Birthday Parties', path: '/group-activities/parties' },
                 { label: 'Team Building', path: '/group-activities/team-building' },
                 { label: 'Homeschooling', path: '/programs/homeschooling' },

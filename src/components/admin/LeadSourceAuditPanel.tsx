@@ -21,6 +21,7 @@ const FORM_EXPECTATIONS: { form: string; expected: string; notes?: string }[] = 
   { form: 'DayCampsProgram.tsx', expected: 'day-camp', notes: 'Day camps currently disabled in public UI.' },
   { form: 'PartiesProgram.tsx', expected: 'parties' },
   { form: 'LittleForestProgram.tsx', expected: 'little-forest' },
+  { form: 'WeekendTamashaProgram.tsx', expected: 'weekend-tamasha' },
   { form: 'KenyanExperiencesProgram.tsx', expected: 'kenyan-experiences' },
   { form: 'KenyanExperiencesForm.tsx', expected: 'kenyan-experiences' },
 ];

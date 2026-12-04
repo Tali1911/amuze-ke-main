@@ -79,6 +79,12 @@ export const programTypes: ProgramType[] = [
   },
   
   // Group Activities
+  {
+    value: 'weekend-tamasha',
+    label: 'Weekend Tamasha (Sat/Sun)',
+    url: '/group-activities/weekend-tamasha',
+    category: 'Group Activities'
+  },
   { 
     value: 'team-building', 
     label: 'Team Building', 

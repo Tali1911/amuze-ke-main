@@ -10,7 +10,19 @@ import adventureImage from "@/assets/adventure.jpg";
 import birthdayImage from "@/assets/birthday.jpg";
 import * as LucideIcons from "lucide-react";
 
+const weekendTamashaProgram = {
+  id: "weekend-tamasha",
+  title: "Weekend Tamasha",
+  description: "Themed weekend play with rope course, archery, painting and bike training stations.",
+  image: adventureImage,
+  icon: PartyPopper,
+  ageRange: "4-15 years",
+  duration: "Sat & Sun, 9am-5pm",
+  highlights: ["3-Hour Themed Play", "Rope Course", "Archery", "Bike Training"],
+};
+
 const defaultPrograms = [
+  weekendTamashaProgram,
   {
     id: "homeschooling",
     title: "Homeschooling Outdoor Experiences",
@@ -77,6 +89,10 @@ const getProgramUrl = (programId: string, title: string): string => {
   // Normalize title for matching
   const normalizedTitle = title.toLowerCase();
 
+  if (programId === "weekend-tamasha" || normalizedTitle.includes("tamasha")) {
+    return "/group-activities/weekend-tamasha";
+  }
+
   // Map based on title keywords for robust matching
   if (normalizedTitle.includes("kenyan") || normalizedTitle.includes("5-day")) {
     return "/experiences/kenyan-experiences";
@@ -119,8 +135,11 @@ const ProgramsOverview = () => {
         // Filter visible programs before mapping
         const visiblePrograms = cmsPrograms.filter((item) => item.metadata?.visible !== false);
         
-        setPrograms(
-          visiblePrograms.map((item) => ({
+        // Weekend Tamasha is listed unless Marketing manages (or hides) its own programme card.
+        const hasTamashaCard = cmsPrograms.some((item) => item.slug === weekendTamashaProgram.id);
+        setPrograms([
+          ...(hasTamashaCard ? [] : [weekendTamashaProgram]),
+          ...visiblePrograms.map((item) => ({
             id: item.slug,
             title: item.title,
             description: item.content || "",
@@ -130,7 +149,7 @@ const ProgramsOverview = () => {
             duration: item.metadata?.duration || "Varies",
             highlights: item.metadata?.highlights || [],
           })),
-        );
+        ]        );
       }
     };
     loadPrograms();

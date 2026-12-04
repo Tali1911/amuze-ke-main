@@ -1,5 +1,6 @@
 import { format, differenceInCalendarDays } from 'date-fns';
 import { homeschoolingDayRate } from '@/utils/homeschoolingSessions';
+import { TAMASHA_CAMP_TYPE, tamashaDayCharge } from '@/utils/weekendTamasha';
 import { parseLocalDate } from '@/utils/dateUtils';
 
 export interface StatementRegistration {
@@ -218,6 +219,8 @@ const visitRate = (registration: StatementRegistration, visit: StatementAttendan
   const list = Array.isArray(parsed) ? parsed as Array<Record<string, unknown>> : [];
   const child = list.find(c => normalize(String(c?.childName || c?.name || '')) === normalize(visit.child_name));
   const dateKey = localDateKey(visit.check_in_time);
+  // Weekend Tamasha days are billed at the activities booked for that day.
+  if (registration.camp_type === TAMASHA_CAMP_TYPE) return tamashaDayCharge(child, dateKey);
   const sessions = child?.selectedSessions;
   if (sessions && !Array.isArray(sessions) && typeof sessions === 'object') {
     const session = (sessions as Record<string, string>)[dateKey];

@@ -71,6 +71,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
   // Flat-rate camps: do not auto-recalculate from half/full toggles
   const isFlatRateCamp =
     registration.camp_type === 'little-forest' ||
+    registration.camp_type === 'weekend-tamasha' ||
     registration.children?.some((c) => c.activityType === 'archery');
 
   const { config: homeschoolConfig } = useHomeschoolingPageConfig();
@@ -396,7 +397,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                           {Array.isArray(child.selectedSessions)
                             ? child.selectedSessions.join(', ')
                             : Object.entries((child.selectedSessions || {}) as Record<string, 'half' | 'full'>)
-                                .map(([date, session]) => `${formatShortDate(date)}: ${session}${child.selectedSessionSlots?.[date] ? ` (${HOMESCHOOLING_HALF_DAY_SLOTS.find(slot => slot.value === child.selectedSessionSlots?.[date])?.label || child.selectedSessionSlots[date]})` : ''}`)
+                                .map(([date, session]) => `${formatShortDate(date)}: ${child.selectedActivities?.[date]?.length ? child.selectedActivities[date].join(' + ') : session}${child.selectedSessionSlots?.[date] ? ` (${HOMESCHOOLING_HALF_DAY_SLOTS.find(slot => slot.value === child.selectedSessionSlots?.[date])?.label || child.selectedSessionSlots[date]})` : ''}`)
                                 .join(', ')
                           }
                         </div>

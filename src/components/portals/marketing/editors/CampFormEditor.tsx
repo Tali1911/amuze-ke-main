@@ -8,6 +8,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { cmsService } from '@/services/cmsService';
 import { createDefaultCampFormConfig } from '@/utils/defaultCampConfigs';
+import { PackingEmailFields } from './PackingEmailFields';
+import { defaultPackingConfig, normalizePackingConfig } from '../../../../../supabase/functions/send-confirmation-email/packingList';
 
 
 interface CampFormEditorProps {
@@ -67,7 +69,8 @@ export const CampFormEditor: React.FC<CampFormEditorProps> = ({ isOpen, onClose,
         timing: '9:00 AM - 1:00 PM',
         activities: ['Archery', 'Outdoor exploration', 'Team-building activities', 'Creative workshops', 'Nature walks', 'Group games', 'Environmental education'],
         whatToBring: ['Comfortable clothes', 'Closed shoes', 'Water bottle', 'Sunscreen', 'Packed snack']
-      }
+      },
+      packing: defaultPackingConfig()
     }
   });
   const [isLoading, setIsLoading] = useState(false);
@@ -111,7 +114,8 @@ export const CampFormEditor: React.FC<CampFormEditorProps> = ({ isOpen, onClose,
           ...savedNgongEmail,
           activities: Array.isArray(savedNgongEmail.activities) ? savedNgongEmail.activities : defaults.emailContent?.ngong?.activities || [],
           whatToBring: Array.isArray(savedNgongEmail.whatToBring) ? savedNgongEmail.whatToBring : defaults.emailContent?.ngong?.whatToBring || []
-        }
+        },
+        packing: normalizePackingConfig(savedConfig.emailContent?.packing, formType)
       }
     });
   };
@@ -504,6 +508,11 @@ export const CampFormEditor: React.FC<CampFormEditorProps> = ({ isOpen, onClose,
                   />
                 </div>
               </div>
+
+              <PackingEmailFields
+                value={formData.emailContent.packing}
+                onChange={(packing) => setFormData((current) => ({ ...current, emailContent: { ...current.emailContent, packing } }))}
+              />
             </TabsContent>
           </Tabs>
 

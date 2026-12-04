@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import type { PackingConfig } from '../../supabase/functions/send-confirmation-email/packingList';
 import { format, addDays } from 'date-fns';
 import { cmsService } from '@/services/cmsService';
 import { defaultCampFormConfigs } from '@/utils/defaultCampConfigs';
@@ -56,6 +57,8 @@ export interface CampFormConfig {
   emailContent?: {
     karura?: { timing?: string; activities?: string[]; whatToBring?: string[] };
     ngong?: { timing?: string; activities?: string[]; whatToBring?: string[] };
+    /** Standalone "What to Pack & Prepare" email; sent by send-confirmation-email. */
+    packing?: PackingConfig;
   };
 }
 

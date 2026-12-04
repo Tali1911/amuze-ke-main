@@ -3,6 +3,8 @@ import { useHomeschoolingPageConfig } from '@/hooks/useHomeschoolingPageConfig';
 import { getKenyaToday } from '@/utils/publishedProgramDates';
 import { homeschoolingRates, homeschoolingSessions, HOMESCHOOLING_HALF_DAY_SLOTS } from '@/utils/homeschoolingSessions';
 import { displayLocation } from '@/lib/locationDisplay';
+import { useWeekendTamashaConfig } from '@/hooks/useWeekendTamashaConfig';
+import { TAMASHA_CAMP_TYPE, buildTamashaChildBooking, tamashaSessions } from '@/utils/weekendTamasha';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -57,6 +59,7 @@ const CAMP_TYPES = [
   { value: 'day-camps', label: 'Day Camps' },
   { value: 'little-forest', label: 'Little Explorers' },
   { value: 'homeschooling', label: 'Homeschooling' },
+  { value: 'weekend-tamasha', label: 'Weekend Tamasha' },
 ];
 
 const LOCATIONS = ['Kurura Gate F', 'Ngong Sanctuary'];
@@ -121,7 +124,9 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
 
   const { config } = useHomeschoolingPageConfig();
   const homeschoolRates = homeschoolingRates(config?.packages);
-  const availableSessions = campType === 'homeschooling' ? homeschoolingSessions(homeschoolRates) : campType === 'little-forest'
+  const { config: tamashaConfig } = useWeekendTamashaConfig();
+  const availableSessions = campType === TAMASHA_CAMP_TYPE ? tamashaSessions(tamashaConfig.options, selectedLocation)
+    : campType === 'homeschooling' ? homeschoolingSessions(homeschoolRates) : campType === 'little-forest'
     ? SESSIONS_LITTLE_EXPLORERS
     : selectedLocation === 'Ngong Sanctuary' ? SESSIONS_NGONG : SESSIONS_KARURA;
   const sessionPrice = availableSessions.find(s => s.value === sessionType)?.price || 0;
@@ -207,7 +212,10 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
             selectedSessionSlots: data.sessionType === 'half' ? { [getKenyaToday()]: data.sessionSlot } : {},
             selectedSessionRates: { [getKenyaToday()]: sessionPrice },
           } : {}),
-          price: sessionPrice
+          price: sessionPrice,
+          // Weekend Tamasha keeps the chosen activity and its price for the day.
+          ...(data.campType === TAMASHA_CAMP_TYPE
+            ? buildTamashaChildBooking({ [getKenyaToday()]: [data.sessionType] }, tamashaConfig.options) : {}),
         })),
         total_amount: totalAmount,
         payment_status: paymentStatus,
@@ -286,6 +294,7 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
                     ageRange: child.ageRange,
                     selectedDates: [getKenyaToday()],
                     selectedSessions: { [getKenyaToday()]: data.sessionType },
+                    selectedActivities: child.selectedActivities,
                     selectedSessionSlots: child.selectedSessionSlots,
                     price: sessionPrice,
                   })),

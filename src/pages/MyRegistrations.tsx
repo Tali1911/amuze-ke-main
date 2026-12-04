@@ -33,6 +33,7 @@ const CAMP_TYPE_LABELS: Record<string, string> = {
   'mid-term-feb-march': 'Feb/March Mid-Term',
   'day-camps': 'Day Camp',
   'little-forest': 'Little Forest',
+  'weekend-tamasha': 'Weekend Tamasha',
 };
 
 const formatCampType = (raw: string) => {

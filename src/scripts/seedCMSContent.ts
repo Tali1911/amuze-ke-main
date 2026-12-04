@@ -207,6 +207,21 @@ export const seedPrograms = async () => {
       },
     },
     {
+      title: "Weekend Tamasha",
+      slug: "weekend-tamasha",
+      content: "Themed weekend play with rope course, archery, painting and bike training stations.",
+      content_type: "program" as const,
+      status: "published" as const,
+      metadata: {
+        icon: "PartyPopper",
+        ageRange: "4-15 years",
+        duration: "Sat & Sun, 9am-5pm",
+        highlights: ["3-Hour Themed Play", "Rope Course", "Archery", "Bike Training"],
+        imageUrl: adventureImage,
+        order: 0,
+      },
+    },
+    {
       title: "Little Forest Explorers",
       slug: "little-forest",
       content: "Nurture sensory exploration, early language acquisition (Swahili focus), and motor development.",

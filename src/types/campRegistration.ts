@@ -5,10 +5,12 @@ export interface CampChild {
   specialNeeds?: string;
   selectedDays: string[]; // Deprecated: For backward compatibility
   selectedDates: string[]; // Array of YYYY-MM-DD dates
-  selectedSessions: string[] | Record<string, 'half' | 'full'>; // Array (old) or keyed by date (new)
+  selectedSessions: string[] | Record<string, 'half' | 'full' | 'tamasha' | 'stations'>; // Array (old) or keyed by date (new)
   /** Homeschooling half-day time slot and booked rate, keyed by YYYY-MM-DD. */
   selectedSessionSlots?: Record<string, string>;
   selectedSessionRates?: Record<string, number>;
+  /** Weekend Tamasha: names of the activities booked for each YYYY-MM-DD date. */
+  selectedActivities?: Record<string, string[]>;
   price: number;
   activityType?: 'camp' | 'archery'; // 'archery' for Ngong Sanctuary archery-only sessions
 }
@@ -16,7 +18,7 @@ export interface CampChild {
 export interface CampRegistration {
   id?: string;
   registration_number?: string;
-  camp_type: 'easter' | 'summer' | 'end-year' | 'mid-term-1' | 'mid-term-2' | 'mid-term-3' | 'mid-term-october' | 'mid-term-feb-march' | 'day-camps' | 'little-forest' | 'homeschooling';
+  camp_type: 'easter' | 'summer' | 'end-year' | 'mid-term-1' | 'mid-term-2' | 'mid-term-3' | 'mid-term-october' | 'mid-term-feb-march' | 'day-camps' | 'little-forest' | 'homeschooling' | 'weekend-tamasha';
   parent_name: string;
   email: string;
   phone: string;

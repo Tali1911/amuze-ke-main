@@ -1,5 +1,6 @@
 import { CampPageConfig } from '@/hooks/useCampPageConfig';
 import { CampFormConfig } from '@/hooks/useCampFormConfig';
+import { defaultPackingConfig } from '../../supabase/functions/send-confirmation-email/packingList';
 
 const NGONG_LOCATION_DETAIL = {
   name: 'Ngong Sanctuary',
@@ -330,5 +331,8 @@ export const defaultCampFormConfigs: Record<string, CampFormConfig> = {
 
 export const createDefaultCampFormConfig = (formType: string): CampFormConfig => {
   const defaults = defaultCampFormConfigs[formType] || baseFormConfig;
-  return JSON.parse(JSON.stringify(defaults)) as CampFormConfig;
+  const config = JSON.parse(JSON.stringify(defaults)) as CampFormConfig;
+  // The packing-list email defaults live beside the function that sends it, so both always agree.
+  config.emailContent = { ...config.emailContent, packing: defaultPackingConfig(formType) };
+  return config;
 };

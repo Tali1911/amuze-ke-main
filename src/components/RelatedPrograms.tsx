@@ -18,6 +18,7 @@ const ALL_PROGRAMS: RelatedProgram[] = [
   { title: 'Easter Camp', description: 'Easter holiday camp with games and exploration', path: '/camps/easter' },
   { title: 'Mid-Term Camp', description: 'Mid-term break adventure programs for children', path: '/camps/mid-term' },
   { title: 'End of Year Camp', description: 'Year-end celebration camps with outdoor fun', path: '/camps/end-year' },
+  { title: 'Weekend Tamasha', description: 'Themed weekend play, rope course, archery and more for ages 4-15', path: '/group-activities/weekend-tamasha' },
   { title: 'Birthday Parties', description: 'Magical birthday celebrations in the forest', path: '/group-activities/parties' },
   { title: 'Team Building', description: 'Corporate and school team-building adventures', path: '/group-activities/team-building' },
   { title: 'Homeschooling', description: 'Nature-based learning programs for homeschoolers', path: '/programs/homeschooling' },

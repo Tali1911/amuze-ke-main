@@ -52,6 +52,7 @@ const CAMP_TYPES: { value: string; label: string }[] = [
   { value: 'mid-term-may-june', label: 'Mid-Term May/June' },
   { value: 'mid-term-october', label: 'Mid-Term October' },
   { value: 'little-forest', label: 'Little Forest' },
+  { value: 'weekend-tamasha', label: 'Weekend Tamasha' },
 ];
 
 const emptyForm = {

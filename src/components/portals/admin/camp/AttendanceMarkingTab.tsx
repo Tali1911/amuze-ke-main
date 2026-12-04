@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { TAMASHA_CAMP_TYPE, tamashaDayLabel } from '@/utils/weekendTamasha';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,6 +34,12 @@ import { displayLocation } from '@/lib/locationDisplay';
 import { useRegistrationLoadProgress } from '@/hooks/useRegistrationLoadProgress';
 import { RegistrationLoadStatus } from './RegistrationLoadStatus';
 import { AllergyCell, MediaConsentCell, isPhotoOptedOut, mediaConsentLabel } from './HealthConsentCells';
+
+/** Session shown on the register; Weekend Tamasha lists the activities booked for the day. */
+const sessionText = (item: { registration: { camp_type?: string }; child: unknown; session: string }, date: string): string => {
+  if (item.registration.camp_type === TAMASHA_CAMP_TYPE) return tamashaDayLabel(item.child as Parameters<typeof tamashaDayLabel>[0], date);
+  return item.session === 'full' ? 'Full Day' : item.session === 'archery' ? 'Archery' : 'Half Day';
+};
 
 interface ExpectedChild {
   registration: CampRegistration;
@@ -384,7 +391,7 @@ export const AttendanceMarkingTab: React.FC = () => {
         item.registration.phone ? item.registration.phone.slice(0, 4) + '****' + item.registration.phone.slice(-2) : '-',
         item.child.childName,
         item.child.ageRange,
-        item.session === 'full' ? 'Full Day' : 'Half Day',
+        sessionText(item, selectedDate),
         item.registration.payment_status,
         status,
         att?.check_in_time ? new Date(att.check_in_time).toLocaleTimeString() : '',
@@ -432,7 +439,7 @@ export const AttendanceMarkingTab: React.FC = () => {
           item.registration.phone ? item.registration.phone.slice(0, 4) + '****' + item.registration.phone.slice(-2) : '-',
           item.child.childName,
           item.child.ageRange,
-          item.session === 'full' ? 'Full Day' : 'Half Day',
+          sessionText(item, selectedDate),
           item.registration.payment_status,
           status,
           att?.check_in_time ? new Date(att.check_in_time).toLocaleTimeString() : '',
@@ -566,7 +573,7 @@ export const AttendanceMarkingTab: React.FC = () => {
                       <TableCell><MediaConsentCell consent={item.registration.consent_given} /></TableCell>
                       <TableCell>
                         <Badge variant={item.session === 'full' ? 'default' : 'outline'}>
-                          {item.session === 'full' ? 'Full Day' : item.session === 'archery' ? 'Archery' : 'Half Day'}
+                          {sessionText(item, selectedDate)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -738,6 +745,7 @@ export const AttendanceMarkingTab: React.FC = () => {
                 <SelectItem value="end-year">End Year</SelectItem>
                 <SelectItem value="little-forest">Little Forest</SelectItem>
                 <SelectItem value="homeschooling">Homeschool</SelectItem>
+                <SelectItem value="weekend-tamasha">Weekend Tamasha</SelectItem>
               </SelectContent>
             </Select>
             <Select value={locationFilter} onValueChange={setLocationFilter}>

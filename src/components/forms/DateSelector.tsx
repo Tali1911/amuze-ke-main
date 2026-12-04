@@ -27,6 +27,8 @@ interface DateSelectorProps {
   flatRate?: number; // When set, hides half/full day toggle and uses this flat rate per day
   label?: string;
   initialVisibleWeeks?: number;
+  /** Hide per-day rates and the child total when the caller prices each day itself. */
+  hidePricing?: boolean;
 }
 
 export const DateSelector: React.FC<DateSelectorProps> = ({
@@ -42,6 +44,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
   flatRate,
   label = 'Select Camp Dates',
   initialVisibleWeeks,
+  hidePricing = false,
 }) => {
   const id = useId();
   const [showAllWeeks, setShowAllWeeks] = useState(false);
@@ -194,7 +197,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                             {sessionType === 'half' ? 'Half Day' : 'Full Day'}
                           </Badge>
                         )}
-                        {isSelected && hasFlatRate && (
+                        {isSelected && hasFlatRate && !hidePricing && (
                           <Badge variant="outline" className="text-xs mt-1.5">
                             {(flatRate ?? 0).toLocaleString()} {currency}/day
                           </Badge>
@@ -249,7 +252,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
         </Button>
       )}
 
-      {selectedDates.length > 0 && (
+      {selectedDates.length > 0 && !hidePricing && (
         <Card className="p-4 bg-primary/5 border-primary/20">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">Total for this child:</span>

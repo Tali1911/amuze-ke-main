@@ -22,6 +22,7 @@ import Camp from "./pages/Camp";
 import KenyanExperiencesPage from "./pages/experiences/KenyanExperiences";
 import TeamBuilding from "./pages/group-activities/TeamBuilding";
 import Parties from "./pages/group-activities/Parties";
+import WeekendTamasha from "./pages/group-activities/WeekendTamasha";
 import Homeschooling from "./pages/programs/Homeschooling";
 import About from "./pages/About";
 import AnnouncementsPage from "./pages/Announcements";
@@ -86,6 +87,8 @@ function App() {
               {/* Group Activities Routes */}
               <Route path="/group-activities/team-building" element={<TeamBuilding />} />
               <Route path="/group-activities/parties" element={<Parties />} />
+              <Route path="/group-activities/weekend-tamasha" element={<WeekendTamasha />} />
+              <Route path="/programs/weekend-tamasha" element={<Navigate to="/group-activities/weekend-tamasha" replace />} />
           <Route path="/about" element={<About />} />
           <Route path="/about/team" element={<Navigate to="/about#team" replace />} />
           <Route path="/about/who-we-are" element={<Navigate to="/about#who-we-are" replace />} />

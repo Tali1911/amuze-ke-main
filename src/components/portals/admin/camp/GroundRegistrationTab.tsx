@@ -31,6 +31,8 @@ import { useCampDatesForLocation } from '@/hooks/useCampDatesForLocation';
 import { getKenyaToday } from '@/utils/publishedProgramDates';
 import { homeschoolingRates, homeschoolingSessions, HOMESCHOOLING_HALF_DAY_SLOTS } from '@/utils/homeschoolingSessions';
 import { ParticipationConsentDialog } from '@/components/forms/ParticipationConsentDialog';
+import { useWeekendTamashaConfig } from '@/hooks/useWeekendTamashaConfig';
+import { TAMASHA_CAMP_TYPE, buildTamashaChildBooking, isWeekendDate, tamashaSessions } from '@/utils/weekendTamasha';
 
 const childSchema = z.object({
   childName: z.string().trim().min(2, 'Name must be at least 2 characters').max(100, 'Name too long'),
@@ -69,6 +71,7 @@ const CAMP_TYPES = [
   { value: 'day-camps', label: 'Day Camps' },
   { value: 'little-forest', label: 'Little Explorers' },
   { value: 'homeschooling', label: 'Homeschooling' },
+  { value: 'weekend-tamasha', label: 'Weekend Tamasha' },
 ];
 
 const LOCATIONS = ['Kurura Gate F', 'Ngong Sanctuary'];
@@ -148,7 +151,18 @@ export const GroundRegistrationTab: React.FC = () => {
     setBookingDates(previous => previous.filter(date => publishedDates.includes(format(date, 'yyyy-MM-dd'))));
   }, [campType, datesLoading, publishedDates]);
 
+  const { config: tamashaConfig } = useWeekendTamashaConfig();
+  // Weekend Tamasha can only be booked ahead for Saturdays and Sundays.
+  useEffect(() => {
+    if (campType !== TAMASHA_CAMP_TYPE) return;
+    setBookingDates(previous => {
+      const kept = previous.filter(date => isWeekendDate(format(date, 'yyyy-MM-dd')));
+      return kept.length === previous.length ? previous : kept;
+    });
+  }, [campType]);
+
   const getSessionsForLocation = () => {
+    if (campType === TAMASHA_CAMP_TYPE) return tamashaSessions(tamashaConfig.options, selectedLocation);
     if (campType === 'homeschooling') return homeschoolingSessions(homeschoolRates);
     if (campType === 'little-forest') return SESSIONS_LITTLE_EXPLORERS;
     return selectedLocation === 'Ngong Sanctuary' ? SESSIONS_NGONG : SESSIONS_KARURA;
@@ -372,7 +386,12 @@ export const GroundRegistrationTab: React.FC = () => {
               selectedSessionSlots: Object.fromEntries(actualDates.filter(date => sessionData[date] === 'half').map(date => [date, child.sessionSlot])),
               selectedSessionRates: Object.fromEntries(actualDates.map(date => [date, sessionData[date] === 'half' ? homeschoolRates.half : homeschoolRates.full])),
             } : {}),
-            price: calculateChildPrice(childIdx)
+            price: calculateChildPrice(childIdx),
+            // Weekend Tamasha keeps each day's chosen activity and its price.
+            ...(data.campType === TAMASHA_CAMP_TYPE ? buildTamashaChildBooking(
+              Object.fromEntries(actualDates.map(date => [date, [String((sessionData as Record<string, string>)[date])]])),
+              tamashaConfig.options,
+            ) : {}),
           };
         }),
         total_amount: totalAmount,
@@ -485,6 +504,7 @@ export const GroundRegistrationTab: React.FC = () => {
                       ? [getKenyaToday()]
                       : bookingDates.map(d => format(d, 'yyyy-MM-dd')),
                     selectedSessions: child.selectedSessions,
+                    selectedActivities: child.selectedActivities,
                     selectedSessionSlots: child.selectedSessionSlots,
                     price: child.price,
                   })),
@@ -584,7 +604,8 @@ export const GroundRegistrationTab: React.FC = () => {
                         selected={bookingDates}
                         onSelect={(dates) => setBookingDates(dates || [])}
                         disabled={(date) => format(date, 'yyyy-MM-dd') < getKenyaToday() ||
-                          (campType === 'homeschooling' && (datesLoading || !publishedDates.includes(format(date, 'yyyy-MM-dd'))))}
+                          (campType === 'homeschooling' && (datesLoading || !publishedDates.includes(format(date, 'yyyy-MM-dd')))) ||
+                          (campType === TAMASHA_CAMP_TYPE && !isWeekendDate(format(date, 'yyyy-MM-dd')))}
                         initialFocus
                         className={cn("p-3 pointer-events-auto")}
                       />

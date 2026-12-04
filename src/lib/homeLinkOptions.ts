@@ -29,6 +29,7 @@ export const HOME_INTERNAL_LINKS: HomeLinkOption[] = [
 
   { value: '/experiences/kenyan-experiences', label: 'Kenyan Experiences', group: 'Experiences' },
 
+  { value: '/group-activities/weekend-tamasha', label: 'Weekend Tamasha', group: 'Group Activities' },
   { value: '/group-activities/team-building', label: 'Team Building', group: 'Group Activities' },
   { value: '/group-activities/parties', label: 'Parties', group: 'Group Activities' },
 

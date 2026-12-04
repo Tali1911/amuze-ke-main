@@ -224,6 +224,7 @@ export const AttendanceHistoryTab: React.FC = () => {
                   <SelectItem value="day-camps">Day Camps</SelectItem>
                   <SelectItem value="little-forest">Little Forest</SelectItem>
                   <SelectItem value="homeschooling">Homeschool</SelectItem>
+                <SelectItem value="weekend-tamasha">Weekend Tamasha</SelectItem>
                 </SelectContent>
               </Select>
 

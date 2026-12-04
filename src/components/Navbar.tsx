@@ -120,6 +120,9 @@ const Navbar = () => {
       path: "/programs/school-experience"
     }],
     groups: [{
+      name: "Weekend Tamasha",
+      path: "/group-activities/weekend-tamasha"
+    }, {
       name: "Team Building",
       path: "/group-activities/team-building"
     }, {

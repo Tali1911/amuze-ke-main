@@ -1,3 +1,5 @@
+- [ ] Verify child-name searches in All with real staff records — requires an available external app staff session.
+- [x] Add child-name search with paginated identity scanning and progressive matches while preserving parent/contact/booking searches.
 - [x] Add record counts and partial/complete/error status to All, Attendance, and Daily Ops.
 - [x] Add QR check-in payment popups to Daily Operations and Attendance, keeping booking payment status separate from verified remaining family prepayment.
 - [x] Verify QR popup rules and desktop/mobile rendering — 7 QR payment tests and 13 family-credit regressions pass; isolated popup fixtures verify all payment/credit/error states and closing at 1280×1800, 880×495 and 390×844 with no runtime errors.
@@ -34,3 +36,10 @@
 - [ ] Verify real staff Homeschooling ground-registration submission — /admin requires the external application's login, and the sandbox cannot supply a staff session; no customer records were changed.
 - [x] Party and Team Building: expected headcount validation, client-chosen venue, staff Event Details, list summary and CSV/PDF columns.
 - [ ] Activate client-chosen venues — run supabase/legacy-sql/20261130_event_custom_location.sql on the hosted database; until then only listed locations submit. Redeploy send-confirmation-email for the venue to show in emails.
+- [x] Make Pending Collections actions clickable with explicit contact warnings, booking-scoped document review, in-place parent corrections, and verified-prepayment safeguards; 85 finance/correction tests pass. Desktop/mobile isolated flows verify download, invoice review/save/readback, parent correction, covered credit and KES 500 partial payment; automatic build passes. Existing component lint errors remain unchanged.
+- [ ] Verify clickable collection warnings with real staff records — external app staff session unavailable; no customer data or emails were changed.
+- [x] Build Weekend Tamasha: public page with SEO/structured data, booking form (register-only and register-and-pay), Marketing editor beside Little Explorers, walk-in registration, staff registers, statements, menus and sitemap.
+- [x] Apply the SEO pack to Weekend Tamasha (title, description, keywords, H1, quick answer, facts, structured data, image descriptions, social title).
+- [ ] Weekend Tamasha content still needed from the user: this weekend's theme, the list of themes for the year, and the rope course, archery and Tigoni painting photos.
+- [ ] Activate Weekend Tamasha bookings on the live database — the user must run supabase/migrations/20261203_add_weekend_tamasha_camp_type.sql and redeploy send-confirmation-email and rate-limit-check.
+- [ ] Verify a live Weekend Tamasha booking, payment, QR check-in and the staff editor — needs the SQL above and a staff session.

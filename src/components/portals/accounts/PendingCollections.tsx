@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Search, FileText, CheckCircle, RefreshCw, Send, DollarSign, Mail, Receipt, Download, FileDown } from 'lucide-react';
+import { Search, FileText, CheckCircle, RefreshCw, Send, DollarSign, Mail, Receipt, Download, FileDown, AlertTriangle, Pencil } from 'lucide-react';
 import { accountsActionService, AccountsActionItem } from '@/services/accountsActionService';
 import { campRegistrationService } from '@/services/campRegistrationService';
 import { financialService } from '@/services/financialService';
@@ -24,15 +24,19 @@ import { EXTRA_ACTIVITY_TYPE, formatExtraActivityCollectionLabel } from '@/utils
 import { useFamilyLedger } from '@/hooks/useFamilyLedger';
 import { collectionBalances, collectionContact, familyKey, CollectionBalance } from '@/utils/familyCredit';
 import { loadClientLedger } from '@/services/clientStatementService';
+import { collectionActionKey, collectionActionReview, CollectionAction } from '@/utils/collectionActionReview';
+import { ParentDetailsEditor } from '@/components/portals/admin/camp/ParentDetailsEditor';
+import { CampRegistration } from '@/types/campRegistration';
+import { DialogDescription } from '@/components/ui/dialog';
 
 export const PendingCollections: React.FC = () => {
   const { user } = useSupabaseAuth();
   const ledger = useFamilyLedger();
-  const getParentKey = (item: AccountsActionItem) => familyKey(collectionContact(item, ledger.data?.source));
   const balances = useMemo(() => ledger.data && !ledger.isError
     ? collectionBalances(ledger.data.source, ledger.data.statements) : new Map<string, CollectionBalance>(), [ledger.data, ledger.isError]);
   const balanceFor = (item: AccountsActionItem) => balances.get(item.id);
-  const netDue = (item: AccountsActionItem) => balanceFor(item)?.outstanding ?? Math.max(0, item.amount_due - item.amount_paid);
+  const getParentKey = (item: AccountsActionItem) => collectionActionKey(item, Boolean(balanceFor(item)?.verified) && !ledger.isError && !ledger.isFetching && !ledger.isPending, familyKey(collectionContact(item, ledger.data?.source)));
+  const netDue = (item: AccountsActionItem) => (!ledger.isFetching && !ledger.isPending ? balanceFor(item)?.outstanding : undefined) ?? Math.max(0, item.amount_due - item.amount_paid);
   const canCollect = (familyItems: AccountsActionItem[]) => !ledger.isFetching && !ledger.isError
     && familyItems.length > 0 && familyItems.every(item => balanceFor(item)?.verified);
   const [items, setItems] = useState<AccountsActionItem[]>([]);
@@ -41,6 +45,12 @@ export const PendingCollections: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [actionDialog, setActionDialog] = useState<'invoice' | 'payment' | null>(null);
   const [notes, setNotes] = useState('');
+  const [review, setReview] = useState<{ item: AccountsActionItem; action: CollectionAction; reason: ReturnType<typeof collectionActionReview> } | null>(null);
+  const [approvedContacts, setApprovedContacts] = useState('');
+  const [editingParent, setEditingParent] = useState<CampRegistration | null>(null);
+  const [openingParent, setOpeningParent] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const contactSnapshot = (rows: AccountsActionItem[]) => JSON.stringify(rows.map(row => [row.id, row.parent_name, row.email, row.phone, netDue(row)]));
   const [sendingDigest, setSendingDigest] = useState(false);
   // For family-level actions we store the parent key instead of a single item
   const [selectedParentKey, setSelectedParentKey] = useState<string | null>(null);
@@ -123,7 +133,7 @@ export const PendingCollections: React.FC = () => {
       map.set(key, existing);
     });
     return map;
-  }, [items, ledger.data]);
+  }, [items, ledger.data, ledger.isError, ledger.isFetching, ledger.isPending]);
 
   // Get family items for the selected parent
   const selectedFamilyItems = useMemo(() => {
@@ -133,7 +143,7 @@ export const PendingCollections: React.FC = () => {
 
   const selectedFamilyBalance = useMemo(() => {
     return selectedFamilyItems.reduce((sum, i) => sum + netDue(i), 0);
-  }, [selectedFamilyItems, balances]);
+  }, [selectedFamilyItems, balances, ledger.isFetching, ledger.isPending]);
 
   // Track which parent keys are the "first row" so we only show buttons once
   const isFirstRowForParent = useMemo(() => {
@@ -145,7 +155,7 @@ export const PendingCollections: React.FC = () => {
       seen.add(key);
     });
     return map;
-  }, [items, ledger.data]);
+  }, [items, ledger.data, ledger.isError, ledger.isFetching, ledger.isPending]);
 
   // Check if any items for a parent already have invoices sent
   const parentHasInvoiceSent = (parentKey: string) => {
@@ -159,12 +169,31 @@ export const PendingCollections: React.FC = () => {
     const family = parentAggregates.get(selectedParentKey);
     if (!family || family.items.length === 0) return;
 
-    if (!canCollect(family.items)) { toast.error('Wait for verified family balances before invoicing.'); return; }
+    const decision = collectionActionReview('invoice', balancesReady, family.items.map(balanceFor));
+    if (decision !== 'ready' && !(decision === 'contact-review' && approvedContacts === contactSnapshot(family.items))) {
+      requestAction(family.items[0], 'invoice'); return;
+    }
     if (family.items.some(item => (balanceFor(item)?.covered || 0) > 0)) {
       toast.info('Use the client statement for this credit-adjusted balance; existing invoices are kept unchanged.');
       return;
     }
+    if (processing) return;
+    setProcessing(true);
     try {
+      const fresh = await loadClientLedger();
+      const freshBalances = collectionBalances(fresh.source, fresh.statements);
+      if (family.items.some(item => {
+        const currentItem = fresh.source.actionItems.find(row => row.id === item.id);
+        const currentBalance = freshBalances.get(item.id);
+        return !currentItem || currentItem.status !== 'pending'
+          || currentItem.parent_name !== item.parent_name || currentItem.email !== item.email || currentItem.phone !== item.phone
+          || currentBalance?.verified !== balanceFor(item)?.verified || currentBalance?.outstanding !== netDue(item);
+      })) {
+        await loadItems();
+        toast.info('The contacts or balance changed. Review the updated record before sending.');
+        closeDialog();
+        return;
+      }
       // Build children array for consolidated invoice
       const children = family.items.map(item => ({
         childName: item.child_name,
@@ -210,7 +239,7 @@ export const PendingCollections: React.FC = () => {
     } catch (error) {
       console.error('Error creating/sending family invoice:', error);
       toast.error('Failed to create family invoice');
-    }
+    } finally { setProcessing(false); }
   };
 
   // ── Record Payment (with partial support) ────────────────────────────
@@ -238,6 +267,8 @@ export const PendingCollections: React.FC = () => {
       return;
     }
 
+    if (processing) return;
+    setProcessing(true);
     try {
       // Revalidate before accepting money; projected coverage is never a new receipt.
       const fresh = await loadClientLedger();
@@ -354,7 +385,7 @@ export const PendingCollections: React.FC = () => {
     } catch (error) {
       console.error('Error recording payment:', error);
       toast.error(error instanceof Error ? error.message : 'Failed to record payment');
-    }
+    } finally { setProcessing(false); }
   };
 
   const handleMarkComplete = async (item: AccountsActionItem) => {
@@ -374,6 +405,7 @@ export const PendingCollections: React.FC = () => {
     setSelectedParentKey(null);
     setNotes('');
     setPaymentAmount('');
+    setApprovedContacts('');
   };
 
   const openFamilyAction = (item: AccountsActionItem, action: 'invoice' | 'payment') => {
@@ -384,6 +416,40 @@ export const PendingCollections: React.FC = () => {
       const agg = parentAggregates.get(key);
       setPaymentAmount(agg ? agg.items.reduce((sum, row) => sum + netDue(row), 0).toString() : netDue(item).toString());
     }
+  };
+
+  const executeAction = async (item: AccountsActionItem, action: CollectionAction, reviewed = false) => {
+    const rows = action === 'pdf' ? [item] : parentAggregates.get(getParentKey(item))?.items || [item];
+    if (action === 'pdf') {
+      downloadPendingInvoicePDF({ ...item, amount_due: item.amount_paid + netDue(item) });
+      toast.success('Personal invoice PDF downloaded');
+    } else if (action === 'family-pdf') {
+      await downloadFamilyInvoicePDF(rows.map(row => ({ ...row, amount_due: row.amount_paid + netDue(row) })));
+      toast.success('Family invoice PDF downloaded');
+    } else {
+      setApprovedContacts(reviewed ? contactSnapshot(rows) : '');
+      openFamilyAction(item, action);
+    }
+  };
+
+  const requestAction = (item: AccountsActionItem, action: CollectionAction) => {
+    const rows = action === 'pdf' ? [item] : parentAggregates.get(getParentKey(item))?.items || [item];
+    const reason = collectionActionReview(action, balancesReady, rows.map(balanceFor));
+    if (reason === 'ready') { void executeAction(item, action); return; }
+    setReview({ item, action, reason });
+  };
+
+  const editReviewParent = async () => {
+    if (!review?.item.registration_id) return;
+    setOpeningParent(true);
+    try {
+      const registration = await campRegistrationService.getRegistrationById(review.item.registration_id);
+      if (!registration) throw new Error('Registration not found');
+      setEditingParent(registration);
+      setReview(null);
+      closeDialog();
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not open parent details'); }
+    finally { setOpeningParent(false); }
   };
 
   const filteredItems = items.filter(item => {
@@ -662,11 +728,7 @@ export const PendingCollections: React.FC = () => {
                               size="sm"
                               variant="ghost"
                               title="Download personal invoice PDF for this child"
-                              disabled={!balancesReady || (item.status === 'pending' && !balanceFor(item)?.verified)}
-                              onClick={() => {
-                                downloadPendingInvoicePDF({ ...item, amount_due: item.amount_paid + netDue(item) });
-                                toast.success('Personal invoice PDF downloaded');
-                              }}
+                              onClick={() => requestAction(item, 'pdf')}
                             >
                               <Download className="h-3 w-3 sm:mr-1" />
                               <span className="hidden sm:inline">PDF</span>
@@ -677,11 +739,7 @@ export const PendingCollections: React.FC = () => {
                                 size="sm"
                                 variant="ghost"
                                 title={`Download consolidated family invoice (${familyChildCount} children)`}
-                                disabled={!canCollect(agg?.items || [item])}
-                                onClick={async () => {
-                                  await downloadFamilyInvoicePDF((agg?.items || [item]).map(row => ({ ...row, amount_due: row.amount_paid + netDue(row) })));
-                                  toast.success('Family invoice PDF downloaded');
-                                }}
+                                onClick={() => requestAction(item, 'family-pdf')}
                               >
                                 <Download className="h-3 w-3 sm:mr-1" />
                                 <span className="hidden sm:inline">Family PDF</span>
@@ -694,8 +752,8 @@ export const PendingCollections: React.FC = () => {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => openFamilyAction(item, 'invoice')}
-                                    disabled={!canCollect(agg?.items || [item]) || familyBalance <= 0 || (agg?.items || [item]).some(row => (balanceFor(row)?.covered || 0) > 0)}
+                                    title="Review and send invoice"
+                                    onClick={() => requestAction(item, 'invoice')}
                                   >
                                     <Send className="h-3 w-3 mr-1" />
                                     <span className="hidden sm:inline">
@@ -707,12 +765,13 @@ export const PendingCollections: React.FC = () => {
                                 {isFirst && (
                                   <Button
                                     size="sm"
-                                    onClick={() => openFamilyAction(item, 'payment')}
-                                    disabled={!canCollect(agg?.items || [item]) || familyBalance <= 0}
+                                    aria-label={familyBalance <= 0 && canCollect(agg?.items || [item]) ? 'Covered by Credit' : 'Record Payment'}
+                                    title={familyBalance <= 0 && canCollect(agg?.items || [item]) ? 'Covered by family prepayment — no collection needed' : 'Review and record payment'}
+                                    onClick={() => requestAction(item, 'payment')}
                                   >
                                     <DollarSign className="h-3 w-3 mr-1" />
                                     <span className="hidden sm:inline">
-                                      {familyPaid > 0 ? `Partial — KES ${familyPaid.toLocaleString()}` : 'Record Payment'}
+                                      {familyBalance <= 0 && canCollect(agg?.items || [item]) ? 'Covered by Credit' : familyPaid > 0 ? `Partial — KES ${familyPaid.toLocaleString()}` : 'Record Payment'}
                                     </span>
                                   </Button>
                                 )}
@@ -738,8 +797,63 @@ export const PendingCollections: React.FC = () => {
         </CardContent>
       </Card>
 
+      <Dialog open={!!review} onOpenChange={open => { if (!open) setReview(null); }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-primary shrink-0" />
+              {review?.reason === 'covered' ? 'Covered by family funds' : 'Review before proceeding'}
+            </DialogTitle>
+            <DialogDescription>
+              {review?.reason === 'contact-review'
+                ? 'The contacts may be company placeholders, shared by unrelated families, or incomplete. Confirm the recipient and children before downloading or sending.'
+                : review?.reason === 'covered'
+                  ? 'Verified family funds cover this balance. No payment should be collected and no new invoice is needed.'
+                  : review?.reason === 'credit-adjusted'
+                    ? 'Family funds have reduced this balance. Send the client statement instead of creating a duplicate invoice for the original charge.'
+                    : 'The family balance could not be verified. Correct the parent details or refresh the balance before collecting payment or sending a new invoice.'}
+            </DialogDescription>
+          </DialogHeader>
+          {review && <div className="space-y-2 text-sm min-w-0">
+            <p className="font-medium break-words">{review.item.parent_name} — {review.item.child_name}</p>
+            <p className="break-all">Email: {review.item.email || 'Not provided'}</p>
+            <p>Phone: {review.item.phone || 'Not provided'}</p>
+            <p>Booking: {review.item.registration_id || review.item.invoice_number || 'Standalone activity'}</p>
+            <p className="font-medium">{balancesReady && balanceFor(review.item)?.verified ? 'Verified balance' : 'Unverified amount (prepayment not applied)'}: KES {netDue(review.item).toLocaleString()}</p>
+            {review.reason === 'contact-review' && <p className="text-muted-foreground">Only this booking is included when family ownership is unverified. Downloading does not send an email; proceeding to an invoice opens the recipient review before sending.</p>}
+            {review.reason === 'verification-required' && <p className="text-muted-foreground">Payment verification cannot be overridden because existing prepayment may already cover the charge.</p>}
+          </div>}
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setReview(null)}>Cancel</Button>
+            {review?.item.registration_id && <Button variant="outline" disabled={openingParent} onClick={editReviewParent}><Pencil className="h-4 w-4 mr-2" />{openingParent ? 'Opening…' : 'Update Parent Details'}</Button>}
+            {review?.reason === 'verification-required' && <Button onClick={() => { setReview(null); void loadItems(); }}>Refresh Balance</Button>}
+            {review?.reason === 'contact-review' && <Button onClick={() => {
+              if (!review) return;
+              const current = items.find(row => row.id === review.item.id);
+              const action = review.action;
+              setReview(null);
+              if (!current) { toast.info('This record changed. Refresh and review it again.'); return; }
+              const rows = action === 'pdf' ? [current] : parentAggregates.get(getParentKey(current))?.items || [current];
+              const reason = collectionActionReview(action, balancesReady, rows.map(balanceFor));
+              if (reason !== 'ready' && reason !== 'contact-review') { requestAction(current, action); return; }
+              void executeAction(current, action, true);
+            }}>{review.action === 'invoice' ? 'Review Invoice Anyway' : 'Download Anyway'}</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!editingParent} onOpenChange={open => { if (!open) setEditingParent(null); }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Parent Details</DialogTitle><DialogDescription>Correct the parent contacts and linked accounts records.</DialogDescription></DialogHeader>
+          {editingParent && <ParentDetailsEditor registration={editingParent} disabled={false} onUpdated={updated => {
+            setEditingParent(updated);
+            setApprovedContacts('');
+            void loadItems();
+          }} />}
+        </DialogContent>
+      </Dialog>
+
       {/* Family Action Dialog */}
-      <Dialog open={!!actionDialog} onOpenChange={() => closeDialog()}>
+      <Dialog open={!!actionDialog} onOpenChange={open => { if (!open && !processing) closeDialog(); }}>
         <DialogContent className="max-h-[85vh] flex flex-col overflow-x-auto">
           <DialogHeader>
             <DialogTitle>
@@ -754,6 +868,7 @@ export const PendingCollections: React.FC = () => {
                 <div className="text-sm text-muted-foreground">{selectedFamilyItems[0].phone}</div>
               </div>
 
+              {approvedContacts && <p role="alert" className="text-sm text-destructive">Contacts and prepayment are unverified. Confirm this recipient and every child below before sending. The amount shown is not a verified family balance.</p>}
               {/* Children breakdown */}
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Children</Label>
@@ -816,8 +931,8 @@ export const PendingCollections: React.FC = () => {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={closeDialog}>Cancel</Button>
-            <Button disabled={!canCollect(selectedFamilyItems) || selectedFamilyBalance <= 0} onClick={actionDialog === 'invoice' ? handleSendFamilyInvoice : handleRecordPayment}>
+            <Button variant="outline" disabled={processing} onClick={closeDialog}>Cancel</Button>
+            <Button disabled={processing} onClick={actionDialog === 'invoice' ? handleSendFamilyInvoice : handleRecordPayment}>
               {actionDialog === 'invoice'
                 ? `Send Invoice (${selectedFamilyItems.length} ${selectedFamilyItems.length === 1 ? 'child' : 'children'})`
                 : 'Record Payment'}

@@ -23,6 +23,7 @@ import SeedCMSButton from '@/components/admin/SeedCMSButton';
 import { CampPageEditor } from './editors/CampPageEditor';
 import { CampFormEditor } from './editors/CampFormEditor';
 import { LittleForestEditor } from './editors/LittleForestEditor';
+import { WeekendTamashaEditor } from './editors/WeekendTamashaEditor';
 import { ProgramFormEditor } from './editors/ProgramFormEditor';
 import { ActivityDetailEditor } from './editors/ActivityDetailEditor';
 import { LegalPageEditor } from './editors/LegalPageEditor';
@@ -38,7 +39,7 @@ import { defaultCampFormConfigs } from '@/utils/defaultCampConfigs';
 import HomeSectionEditor from './editors/HomeSectionEditor';
 import LivePreviewPanel from './LivePreviewPanel';
 import SortableHomeSections from './SortableHomeSections';
-type EditorType = 'hero' | 'program' | 'announcement' | 'testimonial' | 'team' | 'settings' | 'about' | 'service' | 'camp-page' | 'camp-form' | 'little-forest' | 'program-form' | 'activity-detail' | 'legal-terms' | 'legal-privacy' | 'parties-page' | 'team-building-page' | 'experience-page' | 'school-adventures-page' | 'homeschooling-page' | 'kenyan-experiences-page' | 'blog-post' | 'home-section' | null;
+type EditorType = 'hero' | 'program' | 'announcement' | 'testimonial' | 'team' | 'settings' | 'about' | 'service' | 'camp-page' | 'camp-form' | 'little-forest' | 'weekend-tamasha' | 'program-form' | 'activity-detail' | 'legal-terms' | 'legal-privacy' | 'parties-page' | 'team-building-page' | 'experience-page' | 'school-adventures-page' | 'homeschooling-page' | 'kenyan-experiences-page' | 'blog-post' | 'home-section' | null;
 
 const CAMP_FORM_OPTIONS = [
   { type: 'easter', title: 'Easter Camp Registration Form' },
@@ -773,6 +774,24 @@ const ContentManagement = () => {
                 </div>
               </CardContent>
             </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Weekend Tamasha</CardTitle>
+                <CardDescription>Manage the Weekend Tamasha page and booking form</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Update this weekend's theme, the themes for the year, activity prices and page text.
+                  </p>
+                  <Button variant="outline" className="w-full" onClick={() => setActiveEditor('weekend-tamasha')}>
+                    <Edit className="h-4 w-4 mr-2" />
+                    Edit Weekend Tamasha
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
 
           {/* Group Activities Section */}
@@ -971,6 +990,8 @@ const ContentManagement = () => {
       {activeEditor === 'camp-form' && <CampFormEditor isOpen={true} onClose={closeEditor} formSlug={editingItem} formTitle={getCampFormTitle(String(editingItem || '').replace(/-form$/, ''))} onSave={handleSave} />}
 
       {activeEditor === 'little-forest' && <LittleForestEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
+
+      {activeEditor === 'weekend-tamasha' && <WeekendTamashaEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
 
       {activeEditor === 'program-form' && <ProgramFormEditor isOpen={true} onClose={closeEditor} formSlug={editingItem} onSave={handleSave} />}
 

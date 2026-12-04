@@ -31,6 +31,7 @@ export const LASTMOD: Record<string, string> = {
   "/camps/end-year": "2026-04-12",
   "/group-activities/parties": "2026-04-12",
   "/group-activities/team-building": "2026-04-12",
+  "/group-activities/weekend-tamasha": "2026-12-03",
   "/programs/homeschooling": "2026-04-12",
   "/programs/school-experience": "2026-04-12",
   "/experiences/kenyan-experiences": "2026-04-12",
@@ -62,6 +63,7 @@ export const routes: SitemapEntry[] = [
   // Group activities
   { path: "/group-activities/parties", changefreq: "weekly", priority: "0.8" },
   { path: "/group-activities/team-building", changefreq: "weekly", priority: "0.8" },
+  { path: "/group-activities/weekend-tamasha", changefreq: "weekly", priority: "0.8" },
 
   // Programmes & experiences (/programs/:programId — published detail pages)
   { path: "/programs/homeschooling", changefreq: "monthly", priority: "0.8" },
@@ -92,6 +94,7 @@ export const EXCLUDED_ROUTE_PREFIXES: string[] = [
   "/login",
   "/signup",
   "/reset-password",
+  "/forgot-password",
   "/my-profile",
   "/my-registrations",
   "/register",
@@ -113,6 +116,7 @@ export const EXCLUDED_ROUTE_PREFIXES: string[] = [
   "/summer-camp-2",
   "/activities",
   "/programs/homeschooling-outdoor-experiences",
+  "/programs/weekend-tamasha",
   "/page-sitemap.xml",
   "/wp-sitemap.xml",
   "/sitemap_index.xml",

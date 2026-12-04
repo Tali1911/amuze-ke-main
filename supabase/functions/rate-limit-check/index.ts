@@ -12,6 +12,7 @@ const RATE_LIMITS: Record<string, { maxRequests: number; windowSeconds: number }
   'little-forest': { maxRequests: 3, windowSeconds: 300 },
   'kenyan-experiences': { maxRequests: 3, windowSeconds: 300 },
   'homeschooling': { maxRequests: 3, windowSeconds: 300 },
+  'weekend-tamasha': { maxRequests: 3, windowSeconds: 300 },
   'school-experience': { maxRequests: 3, windowSeconds: 300 },
   'team-building': { maxRequests: 3, windowSeconds: 300 },
   'parties': { maxRequests: 3, windowSeconds: 300 },

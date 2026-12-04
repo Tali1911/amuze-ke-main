@@ -12,6 +12,7 @@ const programTypesByForm: Record<string, string[]> = {
   'day-camps': ['day-camps'],
   'little-forest': ['little-forest'],
   homeschooling: ['homeschooling'],
+  'weekend-tamasha': ['weekend-tamasha'],
 };
 
 interface ProgramSchedule {

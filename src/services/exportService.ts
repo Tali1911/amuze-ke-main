@@ -3,6 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { saveAs } from 'file-saver';
 import { EVENT_EXPORT_HEADERS, eventExportCells, eventProgramFromName } from '@/utils/eventBookingDetails';
+import { TEAM_BUILDING_EXPORT_HEADERS, teamBuildingExportCells, teamBuildingSummary } from '@/utils/teamBuilding';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
 
@@ -191,6 +192,7 @@ export const exportService = {
     if (registrations[0]?.children) headers.push('Children Count');
     const eventProgram = eventProgramFromName(programType);
     if (eventProgram) headers.push(...EVENT_EXPORT_HEADERS);
+    if (eventProgram === 'team-building') headers.push(...TEAM_BUILDING_EXPORT_HEADERS);
 
     const rows = registrations.map(reg => {
       const row = [
@@ -207,6 +209,7 @@ export const exportService = {
       if (reg.participants) row.push(reg.participants.length || 0);
       if (reg.children) row.push(reg.children.length || 0);
       if (eventProgram) row.push(...eventExportCells(reg, eventProgram));
+      if (eventProgram === 'team-building') row.push(...teamBuildingExportCells(reg));
 
       return row;
     });
@@ -236,15 +239,18 @@ export const exportService = {
 
     const tableData = registrations.map(reg => [
       reg.id.substring(0, 8),
-      reg.parent_name || reg.parent_leader || reg.school_name || 'N/A',
+      reg.parent_name || reg.parent_leader || reg.school_name || reg.organisation || 'N/A',
       reg.email,
       reg.status,
       new Date(reg.created_at).toLocaleDateString(),
       ...(eventProgram ? eventExportCells(reg, eventProgram) : []),
+      ...(eventProgram === 'team-building'
+        ? (({ programme, estimate, payment }) => [programme, estimate, payment])(teamBuildingSummary(reg))
+        : []),
     ]);
 
     autoTable(doc, {
-      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(eventProgram ? EVENT_EXPORT_HEADERS : [])]],
+      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(eventProgram ? EVENT_EXPORT_HEADERS : []), ...(eventProgram === 'team-building' ? ['Programme', 'Estimate', 'Payment'] : [])]],
       body: tableData,
       startY: 40,
       styles: { fontSize: 8, cellPadding: 2 },

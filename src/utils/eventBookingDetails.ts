@@ -35,6 +35,8 @@ export const TEAM_BUILDING_LOCATIONS: Record<string, string> = {
   'karura-gate-a': 'Karura Gate A',
   tigoni: 'Tigoni',
   ngong: 'Ngong',
+  rowallan: 'Rowallan Camp',
+  'bracken-hurst': 'Bracken Hurst',
 };
 
 const PACKAGE_LABELS: Record<EventProgram, Record<string, string>> = {

@@ -141,8 +141,8 @@ async function checkHttp() {
       const url = `${HTTP_BASE_URL}${path}`;
       try {
         let res = await fetch(url, { method: "HEAD", redirect: "manual" });
-        // Some static hosts and dev servers do not implement HEAD.
-        if (res.status === 405 || res.status === 501) {
+        // Some static hosts and dev servers do not implement HEAD, or answer it differently from GET.
+        if (res.status !== 200) {
           res = await fetch(url, { method: "GET", redirect: "manual" });
         }
         if (res.status !== 200) {

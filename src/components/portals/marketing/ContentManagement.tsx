@@ -9,6 +9,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { toast } from '@/hooks/use-toast';
 import { cmsService, ContentItem } from '@/services/cmsService';
 import { HeroSlideEditor } from './editors/HeroSlideEditor';
+import { HOME_ACTIVITIES, DEFAULT_CONTACT_BUTTON_TEXT, getSlideDestination } from '@/lib/homeActivities';
 import ServiceItemEditor from './editors/ServiceItemEditor';
 import AboutSectionEditor from './editors/AboutSectionEditor';
 import { TestimonialEditor } from './editors/TestimonialEditor';
@@ -224,6 +225,52 @@ const ContentManagement = () => {
     setActiveEditor(null);
     setEditingItem(null);
   };
+  // Landing-page activities that have no hero slide leading to their page yet.
+  const missingActivitySlides = HOME_ACTIVITIES.filter(
+    (activity) => !heroSlides.some((slide) => getSlideDestination({
+      title: slide.title,
+      link: slide.metadata?.link,
+      detailPageSlug: slide.metadata?.detailPageSlug,
+    }) === activity.path)
+  );
+  const [isAddingActivitySlides, setIsAddingActivitySlides] = useState(false);
+
+  const handleAddActivitySlides = async () => {
+    setIsAddingActivitySlides(true);
+    try {
+      const lastOrder = heroSlides.reduce((max, slide) => Math.max(max, Number(slide.metadata?.order) || 0), 0);
+      let added = 0;
+      for (const [index, activity] of missingActivitySlides.entries()) {
+        const created = await cmsService.createContent({
+          title: activity.title,
+          slug: `hero-${activity.id}`,
+          content: activity.slide.description,
+          content_type: 'hero_slide',
+          status: 'draft',
+          metadata: {
+            subtitle: activity.slide.subtitle,
+            badge: activity.slide.badge,
+            buttonText: activity.slide.buttonText,
+            secondaryButtonText: DEFAULT_CONTACT_BUTTON_TEXT,
+            link: activity.path,
+            imageUrl: '',
+            order: lastOrder + index + 1,
+          },
+        });
+        if (created) added += 1;
+      }
+      await loadAllContent();
+      toast(added === missingActivitySlides.length
+        ? { title: `${added} activity slide${added === 1 ? '' : 's'} added as drafts`, description: 'Review each one, add a photo if you like, then publish it.' }
+        : { title: 'Some activity slides could not be added', description: `${added} of ${missingActivitySlides.length} were added. Please try again.`, variant: 'destructive' });
+    } catch (error) {
+      console.error('Failed to add activity slides', error);
+      toast({ title: 'Could not add the activity slides', description: 'Please try again.', variant: 'destructive' });
+    } finally {
+      setIsAddingActivitySlides(false);
+    }
+  };
+
   const handleSave = async () => {
     await loadAllContent();
     closeEditor();
@@ -557,10 +604,18 @@ const ContentManagement = () => {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Hero Section Slides</CardTitle>
-              <Button onClick={() => openEditor('hero')}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add Hero Slide
-              </Button>
+              <div className="flex flex-wrap justify-end gap-2">
+                {missingActivitySlides.length > 0 && (
+                  <Button variant="outline" onClick={handleAddActivitySlides} disabled={isAddingActivitySlides}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    {isAddingActivitySlides ? 'Adding...' : `Add Missing Activity Slides (${missingActivitySlides.length})`}
+                  </Button>
+                )}
+                <Button onClick={() => openEditor('hero')}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add Hero Slide
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>{renderContentList(heroSlides, 'hero')}</CardContent>
           </Card>

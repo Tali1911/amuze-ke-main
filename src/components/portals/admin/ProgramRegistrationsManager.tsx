@@ -23,6 +23,7 @@ import {
 } from '@/services/programRegistrationService';
 import { exportService } from '@/services/exportService';
 import { eventBookingSummary, eventProgramFromTab } from '@/utils/eventBookingDetails';
+import TeamBuildingBookingPanel from './TeamBuildingBookingPanel';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export const ProgramRegistrationsManager = () => {
@@ -77,7 +78,9 @@ export const ProgramRegistrationsManager = () => {
 
   const handleUpdateStatus = async (id: string, status: string, service: any) => {
     try {
-      await service.update(id, { status });
+      // A Team Building booking set to paid by staff must also read as paid to Accounts.
+      const paidTeamBooking = activeTab === 'team-building' && status === 'paid';
+      await service.update(id, paidTeamBooking ? { status, payment_status: 'paid', paid_at: new Date().toISOString() } : { status });
       toast.success('Status updated successfully');
       loadRegistrations();
       setSelectedRegistration(null);
@@ -117,6 +120,8 @@ export const ProgramRegistrationsManager = () => {
   const getStatusBadge = (status: string) => {
     const variants: any = {
       pending: 'secondary',
+      enquiry: 'secondary',
+      paid: 'default',
       confirmed: 'default',
       cancelled: 'destructive'
     };
@@ -208,6 +213,8 @@ export const ProgramRegistrationsManager = () => {
       (reg.parent_name && reg.parent_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (reg.parent_leader && reg.parent_leader.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (reg.school_name && reg.school_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      [reg.organisation, reg.contact_person, reg.quote_number].some(
+        (value) => typeof value === 'string' && value.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (reg.custom_location && reg.custom_location.toLowerCase().includes(searchTerm.toLowerCase()));
 
     // Date range filter
@@ -233,8 +240,8 @@ export const ProgramRegistrationsManager = () => {
         {event && (
           <div>
             <h4 className="font-semibold mb-2">Event Details</h4>
-            <p><strong>Occasion:</strong> {event.occasion}</p>
-            <p><strong>Package:</strong> {event.packageLabel}</p>
+            {(activeTab !== 'team-building' || registration.occasion) && <p><strong>Occasion:</strong> {event.occasion}</p>}
+            {(activeTab !== 'team-building' || registration.package) && <p><strong>Package:</strong> {event.packageLabel}</p>}
             <p><strong>Event Date:</strong> {event.eventDate}</p>
             <p><strong>Expected People:</strong> {event.people.label}</p>
             <p className="break-words">
@@ -245,6 +252,16 @@ export const ProgramRegistrationsManager = () => {
             </p>
             <p><strong>Add-Ons:</strong> {event.addOns.length ? event.addOns.join(', ') : 'None'}</p>
           </div>
+        )}
+
+        {activeTab === 'team-building' && (
+          <TeamBuildingBookingPanel
+            registration={registration}
+            onChanged={() => {
+              loadRegistrations();
+              setSelectedRegistration(null);
+            }}
+          />
         )}
 
         {registration.participants && (
@@ -325,6 +342,8 @@ export const ProgramRegistrationsManager = () => {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {activeTab === 'team-building' && <SelectItem value="enquiry">Enquiry</SelectItem>}
+                {activeTab === 'team-building' && <SelectItem value="paid">Paid</SelectItem>}
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="confirmed">Confirmed</SelectItem>
                 <SelectItem value="cancelled">Cancelled</SelectItem>
@@ -467,6 +486,8 @@ export const ProgramRegistrationsManager = () => {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="enquiry">Enquiry</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
               <SelectItem value="pending">Pending</SelectItem>
               <SelectItem value="confirmed">Confirmed</SelectItem>
               <SelectItem value="cancelled">Cancelled</SelectItem>
@@ -609,7 +630,7 @@ export const ProgramRegistrationsManager = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 mb-2">
                             <h3 className="font-semibold text-sm sm:text-base truncate">
-                              {reg.parent_name || reg.parent_leader || reg.school_name || reg.email}
+                              {reg.parent_name || reg.parent_leader || reg.school_name || reg.organisation || reg.email}
                             </h3>
                             {getStatusBadge(reg.status)}
                           </div>

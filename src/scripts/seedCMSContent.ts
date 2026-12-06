@@ -1,4 +1,5 @@
 import { cmsService } from "@/services/cmsService";
+import { HOME_ACTIVITIES, DEFAULT_CONTACT_BUTTON_TEXT } from "@/lib/homeActivities";
 import adventureImage from "@/assets/adventure.jpg";
 import schoolsImage from "@/assets/schools.jpg";
 import campingImage from "@/assets/camping.jpg";
@@ -122,65 +123,24 @@ const seedServiceItems = async () => {
 };
 
 export const seedHeroSlides = async () => {
-  const heroSlides = [
-    {
-      title: "Mountain Biking",
-      slug: "hero-mountain-biking",
-      content: "Exhilarating",
-      content_type: "hero_slide" as const,
-      status: "published" as const,
-      metadata: {
-        subtitle: "Experience the thrill of mountain biking through scenic trails",
-        badge: "Outdoor Adventure",
-        buttonText: "Book Now",
-        imageUrl: adventureImage,
-        order: 1,
-      },
+  // One slide per landing-page activity; the hero shows its built-in picture
+  // for each until Marketing uploads one.
+  const heroSlides = HOME_ACTIVITIES.map((activity, index) => ({
+    title: activity.title,
+    slug: `hero-${activity.id}`,
+    content: activity.slide.description,
+    content_type: "hero_slide" as const,
+    status: "published" as const,
+    metadata: {
+      subtitle: activity.slide.subtitle,
+      badge: activity.slide.badge,
+      buttonText: activity.slide.buttonText,
+      secondaryButtonText: DEFAULT_CONTACT_BUTTON_TEXT,
+      link: activity.path,
+      imageUrl: "",
+      order: index + 1,
     },
-    {
-      title: "Orienteering",
-      slug: "hero-orienteering",
-      content: "Challenging",
-      content_type: "hero_slide" as const,
-      status: "published" as const,
-      metadata: {
-        subtitle: "Master the art of navigation while exploring the great outdoors",
-        badge: "Navigation Skills",
-        buttonText: "Learn More",
-        imageUrl: schoolsImage,
-        order: 2,
-      },
-    },
-    {
-      title: "Obstacle Course",
-      slug: "hero-obstacle-course",
-      content: "Thrilling",
-      content_type: "hero_slide" as const,
-      status: "published" as const,
-      metadata: {
-        subtitle: "Test your strength, agility, and determination on our exciting obstacle courses",
-        badge: "Physical Adventure",
-        buttonText: "Take the Challenge",
-        imageUrl: campingImage,
-        order: 3,
-      },
-    },
-    {
-      title: "Little Explorer",
-      slug: "hero-little-explorer",
-      content: "Nurturing",
-      content_type: "hero_slide" as const,
-      status: "published" as const,
-      metadata: {
-        subtitle: "Nurturing sensory exploration and early development for children aged three and below",
-        badge: "Ages 0-3",
-        buttonText: "Explore Program",
-        imageUrl: birthdayImage,
-        link: "/programs/little-forest",
-        order: 4,
-      },
-    },
-  ];
+  }));
 
   console.log("Seeding hero slides...");
   for (const slide of heroSlides) {

@@ -1,60 +1,53 @@
 import React, { useState, useEffect } from 'react';
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, ArrowDown } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { cmsService } from '@/services/cmsService';
+import {
+  HOME_ACTIVITIES,
+  DEFAULT_CONTACT_BUTTON_TEXT,
+  getActivityByPath,
+  getContactUrl,
+  getSlideContactLabel,
+  getSlideContactUrl,
+  getSlideDestination,
+  isExternalLink,
+  matchActivity,
+} from '@/lib/homeActivities';
 import adventureImage from '@/assets/adventure.jpg';
 import schoolsImage from '@/assets/schools.jpg';
 import campingImage from '@/assets/camping.jpg';
 import birthdayImage from '@/assets/birthday.jpg';
 
-const defaultSlides = [
-  {
-    id: 1,
-    title: "Mountain Biking",
-    subtitle: "Experience the thrill of mountain biking through scenic trails",
-    description: "Exhilarating", 
-    image: adventureImage,
-    buttonText: "Book Now",
-    badge: "Outdoor Adventure",
-    secondaryButtonText: "View All Programs",
-    detailPageSlug: ""
-  },
-  {
-    id: 2,
-    title: "Orienteering",
-    subtitle: "Master the art of navigation while exploring the great outdoors",
-    description: "Challenging",
-    image: schoolsImage,
-    buttonText: "Learn More",
-    badge: "Navigation Skills",
-    secondaryButtonText: "View All Programs",
-    detailPageSlug: ""
-  },
-  {
-    id: 3,
-    title: "Obstacle Course",
-    subtitle: "Test your strength, agility, and determination on our exciting obstacle courses",
-    description: "Thrilling",
-    image: campingImage,
-    buttonText: "Take the Challenge",
-    badge: "Physical Adventure",
-    secondaryButtonText: "View All Programs",
-    detailPageSlug: ""
-  },
-  {
-    id: 4,
-    title: "Little Explorer",
-    subtitle: "Nurturing sensory exploration and early development for children aged three and below",
-    description: "Nurturing",
-    image: birthdayImage,
-    buttonText: "Explore Program",
-    badge: "Ages 0-3",
-    secondaryButtonText: "View All Programs",
-    detailPageSlug: "little-forest"
-  }
-];
+import dailyActivitiesImage from '@/assets/daily-activities.jpg';
+
+// Built-in picture per activity, used until Marketing uploads one for the slide.
+const activityImages: Record<string, string> = {
+  'weekend-tamasha': adventureImage,
+  homeschooling: schoolsImage,
+  'little-forest': dailyActivitiesImage,
+  'school-adventures': schoolsImage,
+  'team-building': campingImage,
+  parties: birthdayImage,
+  'kenyan-experiences': adventureImage,
+  camps: campingImage,
+};
+
+const defaultSlides = HOME_ACTIVITIES.map((activity, index) => ({
+  id: index + 1,
+  title: activity.title,
+  subtitle: activity.slide.subtitle,
+  description: activity.slide.description,
+  image: activityImages[activity.id] || adventureImage,
+  buttonText: activity.slide.buttonText,
+  badge: activity.slide.badge,
+  secondaryButtonText: DEFAULT_CONTACT_BUTTON_TEXT,
+  destination: activity.path,
+  contactUrl: getContactUrl(activity.id),
+}));
 
 const InteractiveHero = () => {
+  const navigate = useNavigate();
   const [slides, setSlides] = useState(defaultSlides);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -93,17 +86,28 @@ const InteractiveHero = () => {
     const loadSlides = async () => {
       const cmsSlides = await cmsService.getHeroSlides();
       if (cmsSlides.length > 0) {
-        setSlides(cmsSlides.map((item, index) => ({
-          id: index + 1,
-          title: item.title,
-          subtitle: item.metadata?.subtitle || '',
-          description: item.content || item.title,
-          image: item.metadata?.imageUrl || adventureImage,
-          buttonText: item.metadata?.buttonText || 'Book Now',
-          badge: item.metadata?.badge || '',
-          secondaryButtonText: item.metadata?.secondaryButtonText || 'View All Programs',
-          detailPageSlug: item.metadata?.detailPageSlug
-        })));
+        setSlides(cmsSlides.map((item, index) => {
+          const links = {
+            title: item.title,
+            link: item.metadata?.link,
+            detailPageSlug: item.metadata?.detailPageSlug,
+            secondaryButtonText: item.metadata?.secondaryButtonText,
+          };
+          const destination = getSlideDestination(links);
+          const activity = getActivityByPath(destination) || matchActivity(item.title);
+          return {
+            id: index + 1,
+            title: item.title,
+            subtitle: item.metadata?.subtitle || '',
+            description: item.content || item.title,
+            image: item.metadata?.imageUrl || (activity && activityImages[activity.id]) || adventureImage,
+            buttonText: item.metadata?.buttonText || 'Book Now',
+            badge: item.metadata?.badge || '',
+            secondaryButtonText: getSlideContactLabel(links),
+            destination,
+            contactUrl: getSlideContactUrl(links),
+          };
+        }));
       }
     };
     loadSlides();
@@ -155,17 +159,11 @@ const InteractiveHero = () => {
     }
   };
 
-  const handleRegisterClick = () => {
-    // Primary button always goes to contact page
-    window.location.href = '/contact';
-  };
-
-  const handleSecondaryClick = () => {
-    const currentSlideData = slides[currentSlide];
-    if (currentSlideData.detailPageSlug) {
-      window.location.href = `/activity/${currentSlideData.detailPageSlug}`;
+  const openLink = (link: string) => {
+    if (isExternalLink(link)) {
+      window.location.assign(link);
     } else {
-      window.location.href = '/programs';
+      navigate(link);
     }
   };
 
@@ -238,16 +236,16 @@ const InteractiveHero = () => {
 
                 <div className="flex flex-col sm:flex-row gap-4">
                   <button 
-                    onClick={handleRegisterClick}
+                    onClick={() => openLink(slide.destination)}
                     className="px-8 py-3 bg-primary text-white rounded-lg font-semibold hover:bg-primary/90 transition-all shadow-lg"
                   >
                     {slide.buttonText}
                   </button>
                   <button 
-                    onClick={handleSecondaryClick}
+                    onClick={() => openLink(slide.contactUrl)}
                     className="px-8 py-3 bg-white/10 backdrop-blur-sm border-2 border-white/50 text-white rounded-lg font-semibold hover:bg-white/20 transition-all"
                   >
-                    {slides[currentSlide].secondaryButtonText}
+                    {slide.secondaryButtonText}
                   </button>
                 </div>
               </div>

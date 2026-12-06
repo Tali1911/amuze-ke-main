@@ -4,13 +4,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Plus, Trash2, GripVertical } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cmsService } from "@/services/cmsService";
 import MediaUploader from "./MediaUploader";
-import { TeamBuildingPageConfig, TeamBuildingPackage, SampleFlowItem } from "@/hooks/useTeamBuildingPageConfig";
+import TeamBuildingDateManager from "./TeamBuildingDateManager";
+import {
+  TeamBuildingContent,
+  TeamBuildingPageConfig,
+  defaultTeamBuildingConfig,
+  mergeTeamBuildingConfig,
+} from "@/hooks/useTeamBuildingPageConfig";
+import { TeamBuildingVenueRate, normalizeTbPricing } from "@/utils/teamBuildingPricing";
 
 interface TeamBuildingEditorProps {
   isOpen: boolean;
@@ -18,113 +25,122 @@ interface TeamBuildingEditorProps {
   onSave: () => void;
 }
 
-const defaultConfig: TeamBuildingPageConfig = {
-  title: "Team Building",
-  subtitle: "(All Ages)",
-  description:
-    "Create safe, fun, memory-filled experiences with measurable outcomes. Each package is 90% fun + 10% reflection, focusing on team communication and problem-solving.",
-  featuredMediaUrl: "",
-  mediaType: "photo",
-  packages: [
-    {
-      id: "adventure",
-      title: "Adventure Party",
-      description:
-        "Arrival Icebreaker • Obstacle Challenge • Water Game • Treasure Hunt • Cake & Awards • Closing Circle",
-      features: ["Team Communication", "Problem-Solving", "90% Fun + 10% Reflection"],
-    },
-    {
-      id: "bushcraft",
-      title: "Bushcraft Bash",
-      description: "Fire-making challenges, shelter building, navigation skills, and outdoor cooking activities.",
-      features: ["Survival Skills", "Leadership", "Outdoor Confidence"],
-    },
-    {
-      id: "nature-carnival",
-      title: "Nature Carnival",
-      description: "Nature games, eco-friendly activities, wildlife exploration, and environmental challenges.",
-      features: ["Environmental Awareness", "Teamwork", "Creative Problem-Solving"],
-    },
-    {
-      id: "family-corporate",
-      title: "Family/Corporate Build",
-      description: "Customized team building experiences for families and corporate groups with measurable outcomes.",
-      features: ["Custom Activities", "Team Bonding", "Measurable Results"],
-    },
-  ],
-  sampleFlow: [
-    { title: "Arrival Icebreaker", description: "Welcome activities and team formation" },
-    { title: "Obstacle Challenge", description: "Physical and mental challenges" },
-    { title: "Water Game", description: "Fun water-based team activities" },
-    { title: "Treasure Hunt", description: "Problem-solving adventure" },
-    { title: "Cake & Awards", description: "Celebration and recognition" },
-    { title: "Closing Circle", description: "Reflection and key takeaways" },
-  ],
-  formConfig: {
-    formTitle: "Book Your Experience",
-    ctaText: "Book Experience",
-    fields: {
-      occasion: { label: "Occasion", placeholder: "Select occasion" },
-      adultsNumber: { label: "Number of Adults", placeholder: "e.g., 10" },
-      childrenNumber: { label: "Number of Children", placeholder: "e.g., 5" },
-      ageRange: { label: "Age Range", placeholder: "Select age range" },
-      package: { label: "Package", placeholder: "Select a package" },
-      eventDate: { label: "Event Date", placeholder: "Select date" },
-      location: { label: "Location", placeholder: "Select location" },
-      decor: { label: "Decoration Package" },
-      catering: { label: "Catering Services" },
-      email: { label: "Email Address", placeholder: "your@email.com" },
-      phone: { label: "Phone Number", placeholder: "+254 114 705763" },
-    },
-    buttons: {
-      submit: "Book Experience",
-      back: "Back to Home",
-    },
-    messages: {
-      successMessage: "Booking submitted successfully! We'll contact you shortly.",
-      errorMessage: "Failed to submit booking. Please try again.",
-      loadingMessage: "Submitting...",
-    },
-  },
-  metaTitle: "Team Building Programs | Amuse Kenya Corporate Events",
-  metaDescription:
-    "Strengthen your team with nature-based team building activities at Karura Forest. Customized corporate programs focusing on collaboration, communication, and leadership development.",
-  keywords: "team building Kenya, corporate events, team activities, leadership training, corporate retreats Nairobi",
-};
+interface RowField {
+  key: string;
+  label: string;
+  long?: boolean;
+}
+
+/** A list of rows with the same few text boxes, used for every repeating section of the page. */
+const RowsEditor = <T extends object>({
+  title,
+  rows,
+  fields,
+  onChange,
+  fixed = false,
+}: {
+  title: string;
+  rows: T[];
+  fields: RowField[];
+  onChange: (rows: T[]) => void;
+  fixed?: boolean;
+}) => (
+  <div className="space-y-3">
+    <div className="flex justify-between items-center">
+      <h3 className="text-lg font-semibold">{title}</h3>
+      {!fixed && (
+        <Button size="sm" variant="outline" onClick={() => onChange([...rows, Object.fromEntries(fields.map((f) => [f.key, ""])) as T])}>
+          <Plus className="h-4 w-4 mr-1" /> Add
+        </Button>
+      )}
+    </div>
+    {rows.map((row, index) => (
+      <div key={index} className="flex gap-3 items-start border rounded-lg p-3">
+        <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {fields.map((field) => (
+            <div key={field.key} className={field.long ? "space-y-1 sm:col-span-2" : "space-y-1"}>
+              <Label className="text-xs">{field.label}</Label>
+              {field.long ? (
+                <Textarea
+                  rows={2}
+                  value={(row as Record<string, string | undefined>)[field.key] ?? ""}
+                  onChange={(e) => onChange(rows.map((r, i) => (i === index ? { ...r, [field.key]: e.target.value } : r)))}
+                />
+              ) : (
+                <Input
+                  value={(row as Record<string, string | undefined>)[field.key] ?? ""}
+                  onChange={(e) => onChange(rows.map((r, i) => (i === index ? { ...r, [field.key]: e.target.value } : r)))}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {!fixed && (
+          <Button variant="ghost" size="sm" aria-label={`Remove ${title} row ${index + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
+        )}
+      </div>
+    ))}
+  </div>
+);
+
+const LinesEditor = ({ label, value, onChange }: { label: string; value: string[]; onChange: (lines: string[]) => void }) => (
+  <div className="space-y-2">
+    <Label>{label} (one per line)</Label>
+    <Textarea rows={Math.max(3, value.length + 1)} value={value.join("\n")} onChange={(e) => onChange(e.target.value.split("\n"))} />
+  </div>
+);
+
+const TextField = ({ label, value, onChange, rows }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) => (
+  <div className="space-y-2">
+    <Label>{label}</Label>
+    {rows ? <Textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} /> : <Input value={value} onChange={(e) => onChange(e.target.value)} />}
+  </div>
+);
+
+const VENUE_SWITCHES: Array<{ key: keyof TeamBuildingVenueRate; label: string }> = [
+  { key: "overnightAllowed", label: "Overnights allowed" },
+  { key: "archeryAllowed", label: "Archery available" },
+  { key: "soundSystemAllowed", label: "Sound systems allowed" },
+  { key: "shortFormatOnly", label: "2–3 hours only" },
+  { key: "lockOnPayment", label: "Lock the date when paid" },
+];
 
 export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, onClose, onSave }) => {
-  const [config, setConfig] = useState<TeamBuildingPageConfig>(defaultConfig);
+  const [config, setConfig] = useState<TeamBuildingPageConfig>(defaultTeamBuildingConfig);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [existingId, setExistingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      loadConfig();
-    }
-  }, [isOpen]);
-
-  const loadConfig = async () => {
-    setIsLoading(true);
-    try {
-      const content = await cmsService.getContentBySlug("team-building-page", "experience_page");
-      if (content) {
-        setExistingId(content.id);
-        if (content.metadata?.pageConfig) {
-          setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
-        }
+    if (!isOpen) return;
+    let cancelled = false;
+    (async () => {
+      setIsLoading(true);
+      try {
+        const saved = await cmsService.getContentBySlug("team-building-page", "experience_page");
+        if (!cancelled) setConfig(mergeTeamBuildingConfig(saved?.metadata?.pageConfig));
+      } catch (error) {
+        console.error("Error loading team building config:", error);
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
-    } catch (error) {
-      console.error("Error loading team building config:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await cmsService.updateExperiencePageConfig("team-building", { pageConfig: config });
+      const lines = (list: string[]) => list.map((l) => l.trim()).filter(Boolean);
+      const pageConfig = {
+        ...config,
+        content: { ...config.content, included: lines(config.content.included), safety: lines(config.content.safety) },
+        pricing: normalizeTbPricing(config.pricing),
+      };
+      await cmsService.updateExperiencePageConfig("team-building", { pageConfig });
       window.dispatchEvent(new CustomEvent("cms-content-updated"));
       toast.success("Team Building page saved successfully");
       onSave();
@@ -137,123 +153,47 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
     }
   };
 
-  const updatePackage = (index: number, field: keyof TeamBuildingPackage, value: any) => {
-    const updated = [...config.packages];
-    updated[index] = { ...updated[index], [field]: value };
-    setConfig({ ...config, packages: updated });
-  };
-
-  const updatePackageFeature = (pkgIndex: number, featIndex: number, value: string) => {
-    const updated = [...config.packages];
-    const features = [...updated[pkgIndex].features];
-    features[featIndex] = value;
-    updated[pkgIndex] = { ...updated[pkgIndex], features };
-    setConfig({ ...config, packages: updated });
-  };
-
-  const addPackageFeature = (pkgIndex: number) => {
-    const updated = [...config.packages];
-    updated[pkgIndex] = { ...updated[pkgIndex], features: [...updated[pkgIndex].features, ""] };
-    setConfig({ ...config, packages: updated });
-  };
-
-  const removePackageFeature = (pkgIndex: number, featIndex: number) => {
-    const updated = [...config.packages];
-    const features = updated[pkgIndex].features.filter((_, i) => i !== featIndex);
-    updated[pkgIndex] = { ...updated[pkgIndex], features };
-    setConfig({ ...config, packages: updated });
-  };
-
-  const addPackage = () => {
-    const newPackage: TeamBuildingPackage = {
-      id: `package-${Date.now()}`,
-      title: "New Package",
-      description: "Package description",
-      features: ["Feature 1"],
-    };
-    setConfig({ ...config, packages: [...config.packages, newPackage] });
-  };
-
-  const removePackage = (index: number) => {
-    const updated = config.packages.filter((_, i) => i !== index);
-    setConfig({ ...config, packages: updated });
-  };
-
-  const updateSampleFlowItem = (index: number, field: keyof SampleFlowItem, value: string) => {
-    const updated = [...config.sampleFlow];
-    updated[index] = { ...updated[index], [field]: value };
-    setConfig({ ...config, sampleFlow: updated });
-  };
-
-  const addSampleFlowItem = () => {
-    setConfig({
-      ...config,
-      sampleFlow: [...config.sampleFlow, { title: "", description: "" }],
-    });
-  };
-
-  const removeSampleFlowItem = (index: number) => {
-    const updated = config.sampleFlow.filter((_, i) => i !== index);
-    setConfig({ ...config, sampleFlow: updated });
-  };
-
-  const updateFormField = (fieldKey: string, property: string, value: string) => {
-    setConfig({
-      ...config,
-      formConfig: {
-        ...config.formConfig,
-        fields: {
-          ...config.formConfig.fields,
-          [fieldKey]: {
-            ...config.formConfig.fields[fieldKey],
-            [property]: value,
-          },
-        },
-      },
-    });
-  };
+  const content = config.content;
+  const setContent = <K extends keyof TeamBuildingContent>(key: K, value: TeamBuildingContent[K]) =>
+    setConfig((c) => ({ ...c, content: { ...c.content, [key]: value } }));
+  const setVenue = (index: number, patch: Partial<Record<keyof TeamBuildingVenueRate, unknown>>) =>
+    setConfig((c) => ({
+      ...c,
+      pricing: { ...c.pricing, venues: c.pricing.venues.map((v, i) => (i === index ? ({ ...v, ...patch } as TeamBuildingVenueRate) : v)) },
+    }));
+  const setPricingNumber = (key: "minGroupSize" | "parallelCircuitsAbove" | "overnightNoticeDays", value: string) =>
+    setConfig((c) => ({ ...c, pricing: { ...c.pricing, [key]: value as unknown as number } }));
+  const setForm = (group: "buttons" | "messages", key: string, value: string) =>
+    setConfig((c) => ({ ...c, formConfig: { ...c.formConfig, [group]: { ...c.formConfig[group], [key]: value } } }));
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit Team Building Page</DialogTitle>
-          <DialogDescription>Update page content, packages, form labels, and SEO settings</DialogDescription>
+          <DialogDescription>Update the page wording, programmes, rates, form wording, search settings and locked dates</DialogDescription>
         </DialogHeader>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-8">Loading...</div>
         ) : (
           <Tabs defaultValue="content" className="space-y-4">
-            <TabsList className="grid w-full grid-cols-5">
-              <TabsTrigger value="content">Content</TabsTrigger>
-              <TabsTrigger value="packages">Packages</TabsTrigger>
-              <TabsTrigger value="flow">Sample Flow</TabsTrigger>
-              <TabsTrigger value="form">Form Config</TabsTrigger>
+            <TabsList className="flex flex-wrap h-auto justify-start gap-1">
+              <TabsTrigger value="content">Page</TabsTrigger>
+              <TabsTrigger value="programmes">Programmes</TabsTrigger>
+              <TabsTrigger value="rates">Venues & Rates</TabsTrigger>
+              <TabsTrigger value="sections">Sections</TabsTrigger>
+              <TabsTrigger value="faq">Questions</TabsTrigger>
+              <TabsTrigger value="form">Form</TabsTrigger>
               <TabsTrigger value="seo">SEO</TabsTrigger>
+              <TabsTrigger value="dates">Locked Dates</TabsTrigger>
             </TabsList>
 
             <TabsContent value="content" className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Page Title</Label>
-                  <Input value={config.title} onChange={(e) => setConfig({ ...config, title: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Subtitle</Label>
-                  <Input value={config.subtitle} onChange={(e) => setConfig({ ...config, subtitle: e.target.value })} />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Description</Label>
-                <Textarea
-                  value={config.description}
-                  onChange={(e) => setConfig({ ...config, description: e.target.value })}
-                  rows={3}
-                />
-              </div>
-
+              <TextField label="Main heading" value={content.heading} onChange={(v) => setContent("heading", v)} />
+              <TextField label="Line under the heading" value={content.tagline} onChange={(v) => setContent("tagline", v)} />
+              <TextField label="Quick answer (shown under the heading)" value={content.quickAnswer} onChange={(v) => setContent("quickAnswer", v)} rows={5} />
+              <TextField label="Introduction" value={content.intro} onChange={(v) => setContent("intro", v)} rows={4} />
               <div className="space-y-2">
                 <Label>Featured Media</Label>
                 <MediaUploader
@@ -264,237 +204,172 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
                   storagePath="team-building"
                 />
               </div>
+              <TextField label="Picture description (alt text)" value={content.imageAlt} onChange={(v) => setContent("imageAlt", v)} />
+              <RowsEditor
+                title="Quick facts"
+                rows={content.quickFacts}
+                fields={[{ key: "question", label: "Question" }, { key: "answer", label: "Answer", long: true }]}
+                onChange={(rows) => setContent("quickFacts", rows)}
+              />
             </TabsContent>
 
-            <TabsContent value="packages" className="space-y-4">
-              <div className="flex justify-between items-center">
-                <h3 className="text-lg font-semibold">Available Packages</h3>
-                <Button onClick={addPackage} size="sm">
-                  <Plus className="h-4 w-4 mr-1" /> Add Package
-                </Button>
-              </div>
-
-              <div className="space-y-4">
-                {config.packages.map((pkg, pkgIndex) => (
-                  <Card key={pkg.id}>
-                    <CardHeader className="pb-2">
-                      <div className="flex justify-between items-center">
-                        <div className="flex items-center gap-2">
-                          <GripVertical className="h-4 w-4 text-muted-foreground" />
-                          <Input
-                            value={pkg.title}
-                            onChange={(e) => updatePackage(pkgIndex, "title", e.target.value)}
-                            className="font-semibold w-48"
-                          />
-                        </div>
-                        <Button variant="ghost" size="sm" onClick={() => removePackage(pkgIndex)}>
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <div className="space-y-2">
-                        <Label>Description</Label>
-                        <Textarea
-                          value={pkg.description}
-                          onChange={(e) => updatePackage(pkgIndex, "description", e.target.value)}
-                          rows={2}
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                          <Label>Features</Label>
-                          <Button variant="outline" size="sm" onClick={() => addPackageFeature(pkgIndex)}>
-                            <Plus className="h-3 w-3 mr-1" /> Add
-                          </Button>
-                        </div>
-                        <div className="space-y-2">
-                          {pkg.features.map((feature, featIndex) => (
-                            <div key={featIndex} className="flex gap-2">
-                              <Input
-                                value={feature}
-                                onChange={(e) => updatePackageFeature(pkgIndex, featIndex, e.target.value)}
-                              />
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => removePackageFeature(pkgIndex, featIndex)}
-                              >
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
+            <TabsContent value="programmes" className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                The seven programmes are fixed on the booking form; you can change their names and descriptions here.
+              </p>
+              <RowsEditor
+                title="Seven programmes"
+                fixed
+                rows={content.programmes}
+                fields={[
+                  { key: "name", label: "Name" },
+                  { key: "bestFor", label: "Best for" },
+                  { key: "whatHappens", label: "What happens", long: true },
+                ]}
+                onChange={(rows) => setContent("programmes", rows)}
+              />
             </TabsContent>
 
-            <TabsContent value="flow" className="space-y-4">
-              <div className="flex justify-between items-center">
-                <h3 className="text-lg font-semibold">Sample Adventure Party Flow</h3>
-                <Button onClick={addSampleFlowItem} size="sm">
-                  <Plus className="h-4 w-4 mr-1" /> Add Step
-                </Button>
-              </div>
-
-              <div className="space-y-3">
-                {config.sampleFlow.map((item, index) => (
-                  <div key={index} className="flex gap-3 items-start border rounded-lg p-3">
-                    <GripVertical className="h-5 w-5 text-muted-foreground mt-2" />
-                    <div className="flex-1 grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Step Title</Label>
-                        <Input
-                          value={item.title}
-                          onChange={(e) => updateSampleFlowItem(index, "title", e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Description</Label>
-                        <Input
-                          value={item.description}
-                          onChange={(e) => updateSampleFlowItem(index, "description", e.target.value)}
-                        />
-                      </div>
+            <TabsContent value="rates" className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                These rates drive the price estimate on the form, the amount charged for "Pay in full" and the "From" column on the page.
+                Leave the price per person empty for a venue that is always quoted.
+              </p>
+              {config.pricing.venues.map((venue, index) => (
+                <div key={venue.key} className="border rounded-lg p-3 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Venue name</Label>
+                      <Input value={venue.label} onChange={(e) => setVenue(index, { label: e.target.value })} />
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => removeSampleFlowItem(index)}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Price per person (KES)</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        aria-label={`${venue.label} price per person`}
+                        value={venue.perPerson ?? ""}
+                        onChange={(e) => setVenue(index, { perPerson: e.target.value === "" ? null : e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Event fee (KES, once per event)</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        aria-label={`${venue.label} event fee`}
+                        value={venue.eventFee}
+                        onChange={(e) => setVenue(index, { eventFee: e.target.value })}
+                      />
+                    </div>
                   </div>
-                ))}
+                  <div className="flex flex-wrap gap-x-6 gap-y-2">
+                    {VENUE_SWITCHES.map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-sm">
+                        <Checkbox checked={venue[item.key] === true} onCheckedChange={(v) => setVenue(index, { [item.key]: v === true })} />
+                        {item.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <TextField label="Smallest group" value={String(config.pricing.minGroupSize)} onChange={(v) => setPricingNumber("minGroupSize", v)} />
+                <TextField label="Parallel circuits above (people)" value={String(config.pricing.parallelCircuitsAbove)} onChange={(v) => setPricingNumber("parallelCircuitsAbove", v)} />
+                <TextField label="Overnight notice (days)" value={String(config.pricing.overnightNoticeDays)} onChange={(v) => setPricingNumber("overnightNoticeDays", v)} />
               </div>
+              <RowsEditor
+                title="Venues and rates table"
+                rows={content.venueRows}
+                fields={[
+                  { key: "venue", label: "Venue" },
+                  { key: "activities", label: "Activities" },
+                  { key: "duration", label: "Duration" },
+                  { key: "from", label: "From (only for rows without a rate above)" },
+                ]}
+                onChange={(rows) => setContent("venueRows", rows)}
+              />
+              <TextField label="Note under the rates table" value={content.ratesNote} onChange={(v) => setContent("ratesNote", v)} rows={2} />
+              <RowsEditor
+                title="Extras table"
+                rows={content.extras}
+                fields={[{ key: "extra", label: "Extra", long: true }, { key: "from", label: "From" }]}
+                onChange={(rows) => setContent("extras", rows)}
+              />
+              <TextField label="Note under the extras table" value={content.extrasNote} onChange={(v) => setContent("extrasNote", v)} rows={2} />
+            </TabsContent>
+
+            <TabsContent value="sections" className="space-y-4">
+              <RowsEditor
+                title="How every programme works"
+                rows={content.howItWorksSteps}
+                fields={[{ key: "title", label: "Step" }, { key: "text", label: "Description", long: true }]}
+                onChange={(rows) => setContent("howItWorksSteps", rows)}
+              />
+              <TextField label="After the programme" value={content.howItWorksAfter} onChange={(v) => setContent("howItWorksAfter", v)} rows={2} />
+              <LinesEditor label="What's included" value={content.included} onChange={(v) => setContent("included", v)} />
+              <TextField label="Please bring" value={content.bring} onChange={(v) => setContent("bring", v)} rows={3} />
+              <LinesEditor label="Safety points" value={content.safety} onChange={(v) => setContent("safety", v)} />
+              <RowsEditor
+                title="Accessibility, weather and alcohol"
+                rows={content.safetyNotes}
+                fields={[{ key: "title", label: "Title" }, { key: "text", label: "Text", long: true }]}
+                onChange={(rows) => setContent("safetyNotes", rows)}
+              />
+              <RowsEditor
+                title="Why Choose Us"
+                rows={content.whyChooseUs}
+                fields={[{ key: "title", label: "Title" }, { key: "text", label: "Text", long: true }]}
+                onChange={(rows) => setContent("whyChooseUs", rows)}
+              />
+              <RowsEditor
+                title="Who We Work With"
+                rows={content.audiences}
+                fields={[{ key: "title", label: "Title" }, { key: "text", label: "Text", long: true }]}
+                onChange={(rows) => setContent("audiences", rows)}
+              />
+              <TextField label="How to book" value={content.howToBook} onChange={(v) => setContent("howToBook", v)} rows={4} />
+              <TextField label="Closing line" value={content.cta} onChange={(v) => setContent("cta", v)} />
+            </TabsContent>
+
+            <TabsContent value="faq" className="space-y-4">
+              <RowsEditor
+                title="Questions clients ask"
+                rows={content.faqs}
+                fields={[{ key: "question", label: "Question", long: true }, { key: "answer", label: "Answer", long: true }]}
+                onChange={(rows) => setContent("faqs", rows)}
+              />
             </TabsContent>
 
             <TabsContent value="form" className="space-y-4">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">Form Settings</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label>Form Title</Label>
-                      <Input
-                        value={config.formConfig.formTitle}
-                        onChange={(e) =>
-                          setConfig({
-                            ...config,
-                            formConfig: { ...config.formConfig, formTitle: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Submit Button Text</Label>
-                      <Input
-                        value={config.formConfig.ctaText}
-                        onChange={(e) =>
-                          setConfig({
-                            ...config,
-                            formConfig: { ...config.formConfig, ctaText: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">Field Labels</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {Object.entries(config.formConfig.fields).map(([key, field]) => (
-                    <div key={key} className="grid grid-cols-2 gap-3 pb-3 border-b last:border-b-0">
-                      <div className="space-y-1">
-                        <Label className="text-xs capitalize">{key.replace(/([A-Z])/g, " $1").trim()} Label</Label>
-                        <Input value={field.label} onChange={(e) => updateFormField(key, "label", e.target.value)} />
-                      </div>
-                      {field.placeholder !== undefined && (
-                        <div className="space-y-1">
-                          <Label className="text-xs">Placeholder</Label>
-                          <Input
-                            value={field.placeholder || ""}
-                            onChange={(e) => updateFormField(key, "placeholder", e.target.value)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">Messages</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-2">
-                    <Label>Success Message</Label>
-                    <Textarea
-                      value={config.formConfig.messages.successMessage}
-                      onChange={(e) =>
-                        setConfig({
-                          ...config,
-                          formConfig: {
-                            ...config.formConfig,
-                            messages: { ...config.formConfig.messages, successMessage: e.target.value },
-                          },
-                        })
-                      }
-                      rows={2}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Error Message</Label>
-                    <Input
-                      value={config.formConfig.messages.errorMessage}
-                      onChange={(e) =>
-                        setConfig({
-                          ...config,
-                          formConfig: {
-                            ...config.formConfig,
-                            messages: { ...config.formConfig.messages, errorMessage: e.target.value },
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                </CardContent>
-              </Card>
+              <TextField
+                label="Form title"
+                value={config.formConfig.formTitle}
+                onChange={(v) => setConfig({ ...config, formConfig: { ...config.formConfig, formTitle: v } })}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <TextField label='"Pay in full" button' value={config.formConfig.buttons.payInFull || ""} onChange={(v) => setForm("buttons", "payInFull", v)} />
+                <TextField label='"Book" button' value={config.formConfig.buttons.submit || ""} onChange={(v) => setForm("buttons", "submit", v)} />
+                <TextField label="Back link" value={config.formConfig.buttons.back || ""} onChange={(v) => setForm("buttons", "back", v)} />
+              </div>
+              <TextField label="Message after a booking request" value={config.formConfig.messages.successMessage || ""} onChange={(v) => setForm("messages", "successMessage", v)} />
+              <TextField label="Message after a payment" value={config.formConfig.messages.paidMessage || ""} onChange={(v) => setForm("messages", "paidMessage", v)} />
+              <TextField label="Message when something goes wrong" value={config.formConfig.messages.errorMessage || ""} onChange={(v) => setForm("messages", "errorMessage", v)} />
             </TabsContent>
 
             <TabsContent value="seo" className="space-y-4">
-              <div className="space-y-2">
-                <Label>Meta Title</Label>
-                <Input
-                  value={config.metaTitle}
-                  onChange={(e) => setConfig({ ...config, metaTitle: e.target.value })}
-                  maxLength={60}
-                />
-                <p className="text-sm text-muted-foreground">{config.metaTitle.length}/60</p>
-              </div>
+              <TextField label="Page title (under 60 characters)" value={config.metaTitle} onChange={(v) => setConfig({ ...config, metaTitle: v })} />
+              <p className="text-xs text-muted-foreground">{config.metaTitle.length}/60 characters</p>
+              <TextField label="Description (under 155 characters)" value={config.metaDescription} onChange={(v) => setConfig({ ...config, metaDescription: v })} rows={3} />
+              <p className="text-xs text-muted-foreground">{config.metaDescription.length}/155 characters</p>
+              <TextField label="Keywords (comma separated)" value={config.keywords} onChange={(v) => setConfig({ ...config, keywords: v })} rows={2} />
+              <p className="text-sm text-muted-foreground">
+                The page address stays /group-activities/team-building. Prices and the questions above are also published for search engines automatically.
+              </p>
+            </TabsContent>
 
-              <div className="space-y-2">
-                <Label>Meta Description</Label>
-                <Textarea
-                  value={config.metaDescription}
-                  onChange={(e) => setConfig({ ...config, metaDescription: e.target.value })}
-                  rows={3}
-                  maxLength={160}
-                />
-                <p className="text-sm text-muted-foreground">{config.metaDescription.length}/160</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Keywords (comma-separated)</Label>
-                <Input value={config.keywords} onChange={(e) => setConfig({ ...config, keywords: e.target.value })} />
-              </div>
+            <TabsContent value="dates">
+              <TeamBuildingDateManager pricing={normalizeTbPricing(config.pricing)} />
             </TabsContent>
           </Tabs>
         )}
@@ -503,7 +378,7 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={isSaving}>
+          <Button onClick={handleSave} disabled={isSaving || isLoading}>
             {isSaving ? "Saving..." : "Save Changes"}
           </Button>
         </div>
@@ -511,3 +386,5 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
     </Dialog>
   );
 };
+
+export default TeamBuildingEditor;

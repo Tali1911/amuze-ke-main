@@ -127,6 +127,27 @@ Deno.serve(async (req) => {
       )
     }
 
+    // Team Building bookings live in their own table: hand a successful charge to the one function
+    // that confirms them (it verifies with Paystack again), and acknowledge everything else.
+    if (String(metadata.registrationType || '') === 'team-building') {
+      if (SUCCESS_EVENTS.includes(eventType)) {
+        try {
+          const res = await fetch(`${supabaseUrl}/functions/v1/team-building-payment`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reference, registrationId }),
+          })
+          console.log('Team building payment forwarded:', reference, res.status)
+        } catch (e) {
+          console.error('Team building payment forward failed:', e)
+        }
+      }
+      return new Response(
+        JSON.stringify({ received: true, registrationType: 'team-building', reference }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
     // Load registration
     const { data: reg, error: regErr } = await supabase
       .from('camp_registrations')

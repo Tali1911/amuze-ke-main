@@ -16,6 +16,12 @@ interface DatePickerFieldProps {
   required?: boolean;
   disabled?: boolean;
   className?: string;
+  /** Days that cannot be picked; shown struck through and marked unavailable. */
+  disabledDates?: Date[];
+  /** Earliest day that can be picked. */
+  minDate?: Date;
+  /** Explains the struck-through days under the calendar. */
+  unavailableNote?: string;
 }
 
 const DatePickerField: React.FC<DatePickerFieldProps> = ({
@@ -26,8 +32,13 @@ const DatePickerField: React.FC<DatePickerFieldProps> = ({
   error,
   required = false,
   disabled = false,
-  className
+  className,
+  disabledDates,
+  minDate,
+  unavailableNote = "Struck-through dates are unavailable.",
 }) => {
+  const blocked = disabledDates || [];
+  const disabledMatchers = [...blocked, ...(minDate ? [{ before: minDate }] : [])];
   return (
     <div className={className}>
       <Label className="text-base font-medium">
@@ -53,8 +64,21 @@ const DatePickerField: React.FC<DatePickerFieldProps> = ({
             selected={value}
             onSelect={onChange}
             initialFocus
+            {...(disabledMatchers.length > 0 ? { disabled: disabledMatchers } : {})}
+            {...(minDate ? { defaultMonth: value || minDate } : {})}
+            modifiers={{ unavailable: blocked }}
+            modifiersClassNames={{ unavailable: "line-through text-destructive opacity-70" }}
+            labels={{
+              labelDay: (day, modifiers) =>
+                `${format(day, "PPPP")}${modifiers.unavailable ? ", unavailable" : ""}`,
+            }}
             className={cn("p-3 pointer-events-auto")}
           />
+          {blocked.length > 0 && (
+            <p className="px-3 pb-3 text-xs text-muted-foreground">
+              <span className="line-through text-destructive">12</span> {unavailableNote}
+            </p>
+          )}
         </PopoverContent>
       </Popover>
       {error && (

@@ -9,6 +9,7 @@ import dailyActivitiesImage from "@/assets/daily-activities.jpg";
 import adventureImage from "@/assets/adventure.jpg";
 import birthdayImage from "@/assets/birthday.jpg";
 import * as LucideIcons from "lucide-react";
+import { getProgramContactUrl, getProgramDestination } from "@/lib/homeActivities";
 
 const weekendTamashaProgram = {
   id: "weekend-tamasha",
@@ -74,56 +75,26 @@ const defaultPrograms = [
     highlights: ["Mt Kenya", "Coast", "Mara", "Cultural Immersion"],
   },
   {
-    id: "day-camps",
-    title: "Day Camps (Nairobi Circuit)",
-    description: "Structured daily experiences to build confidence, friendships, and life skills.",
+    id: "parties",
+    title: "Parties & Celebrations",
+    description: "Outdoor birthday parties and celebrations tailored to your group.",
+    image: birthdayImage,
+    icon: PartyPopper,
+    ageRange: "All ages",
+    duration: "Half/Full day",
+    highlights: ["Birthday Parties", "Outdoor Games", "Custom Packages", "Your Venue or Ours"],
+  },
+  {
+    id: "camps",
+    title: "Camps",
+    description: "Holiday and mid-term camps that build confidence, friendships, and life skills.",
     image: dailyActivitiesImage,
     icon: Users,
     ageRange: "3-17 years",
-    duration: "Daily programs",
+    duration: "School holidays",
     highlights: ["Karura Gate F", "Age-Appropriate", "Life Skills", "Nature Connection"],
   },
 ];
-
-const getProgramUrl = (programId: string, title: string): string => {
-  // Normalize title for matching
-  const normalizedTitle = title.toLowerCase();
-
-  if (programId === "weekend-tamasha" || normalizedTitle.includes("tamasha")) {
-    return "/group-activities/weekend-tamasha";
-  }
-
-  // Map based on title keywords for robust matching
-  if (normalizedTitle.includes("kenyan") || normalizedTitle.includes("5-day")) {
-    return "/experiences/kenyan-experiences";
-  }
-  if (normalizedTitle.includes("day camp") || normalizedTitle.includes("nairobi circuit")) {
-    return "/camps/day-camps";
-  }
-  if (normalizedTitle.includes("team building")) {
-    return "/group-activities/team-building";
-  }
-  if (normalizedTitle.includes("little forest") || normalizedTitle.includes("little explorer")) {
-    return "/programs/little-forest";
-  }
-  if (normalizedTitle.includes("school experience")) {
-    return "/programs/school-experience";
-  }
-  if (normalizedTitle.includes("homeschool")) {
-    return "/programs/homeschooling";
-  }
-
-  // Fallback to ID-based mapping
-  const urlMap: Record<string, string> = {
-    "kenyan-experiences": "/experiences/kenyan-experiences",
-    "day-camps": "/camps/day-camps",
-    "team-building": "/group-activities/team-building",
-    homeschooling: "/programs/homeschooling",
-    "little-forest": "/programs/little-forest",
-    "school-experience": "/programs/school-experience",
-  };
-  return urlMap[programId] || `/programs/${programId}`;
-};
 
 const ProgramsOverview = () => {
   const [programs, setPrograms] = useState(defaultPrograms);
@@ -215,12 +186,19 @@ const ProgramsOverview = () => {
                     </div>
                   </div>
 
-                  <Link to={getProgramUrl(program.id, program.title)}>
-                    <Button className="w-full group">
-                      Learn More & Register
-                      <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
-                    </Button>
-                  </Link>
+                  <div className="flex flex-col gap-2">
+                    <Link to={getProgramDestination(program.id, program.title)}>
+                      <Button className="w-full group">
+                        Learn More & Register
+                        <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
+                      </Button>
+                    </Link>
+                    <Link to={getProgramContactUrl(program.id, program.title)}>
+                      <Button variant="outline" className="w-full">
+                        Contact Us
+                      </Button>
+                    </Link>
+                  </div>
                 </div>
               </Card>
             );

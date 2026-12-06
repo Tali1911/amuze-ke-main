@@ -8,9 +8,9 @@ const TeamBuilding = () => {
   return (
     <>
       <SEOHead
-        title="Team Building Programs | Amuse Kenya Corporate Events"
-        description="Strengthen your team with nature-based team building activities at Karura Forest. Customized corporate programs focusing on collaboration, communication, and leadership development."
-        keywords="team building Kenya, corporate events, team activities, leadership training, corporate retreats Nairobi, outdoor team building, group activities"
+        title="Team Building in Nairobi | Outdoor & Corporate | Amuse"
+        description="Experiential team building in Karura, Ngong and Rowallan for 15 to 400+ people. Half day to overnight, debrief and report included. From KES 1,000."
+        keywords="team building Nairobi, corporate team building Kenya, outdoor team building Nairobi, team building Karura Forest, CSR team building Nairobi, team building venues Nairobi, staff retreat Kenya, NGO team building Nairobi"
         canonical="https://amusekenya.co.ke/group-activities/team-building"
       />
       <div className="min-h-screen bg-background">

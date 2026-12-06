@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useClientAuth } from "@/hooks/useClientAuth";
 import SignUpBenefitsDialog from "@/components/SignUpBenefitsDialog";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
@@ -10,24 +11,14 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { toast } from "sonner";
-import {
-  PartyPopper,
-  Users,
-  Target,
-  ArrowLeft,
-  CheckCircle,
-  Mountain,
-  Compass,
-  Flame,
-  Focus,
-  Building,
-  School,
-  Heart,
-} from "lucide-react";
+import { PartyPopper, ArrowLeft, CheckCircle, Building, School, Heart, Download, AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
 import adventureImage from "@/assets/adventure.jpg";
 import DatePickerField from "./DatePickerField";
@@ -37,176 +28,124 @@ import { leadsService } from "@/services/leadsService";
 import { performSecurityChecks, recordSubmission } from "@/services/formSecurityService";
 import { useTeamBuildingPageConfig } from "@/hooks/useTeamBuildingPageConfig";
 import DynamicMedia from "@/components/content/DynamicMedia";
+import SEOHead from "@/components/SEOHead";
 import RegistrationPageSkeleton from "@/components/skeletons/RegistrationPageSkeleton";
 import {
   CUSTOM_LOCATION_MAX,
   OTHER_LOCATION,
-  OTHER_LOCATION_LABEL,
-  TEAM_BUILDING_LOCATIONS,
   customLocationError,
   locationDisplay,
   normalizeCustomLocation,
-  teamHeadcountErrors,
-  teamHeadcountTotal,
+  parseCount,
 } from "@/utils/eventBookingDetails";
+import {
+  TB_FORMAT_LABELS,
+  TB_PROGRAMME_IDS,
+  TB_QUOTED_EXTRAS,
+  TeamBuildingPricing,
+  dateKey,
+  estimateTeamBuilding,
+  formatKes,
+  generateTbQuoteNumber,
+  tbEarliestDate,
+  tbExtraLabel,
+  tbRuleErrors,
+  tbVenue,
+} from "@/utils/teamBuilding";
+import { parseLocalDate } from "@/utils/dateUtils";
+import { teamBuildingLockService } from "@/services/teamBuildingLockService";
+import { TB_DATE_LOCKED, TB_DATE_LOCKED_MESSAGE } from "@/services/programRegistrationService";
 
-const teamBuildingSchema = z
-  .object({
-  occasion: z.enum(["birthday", "family", "corporate"]),
-  adultsNumber: z.string().superRefine((value, ctx) => {
-    const message = teamHeadcountErrors(value, "0").adults;
-    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-  }),
-  childrenNumber: z.string().superRefine((value, ctx) => {
-    const message = teamHeadcountErrors("0", value).children;
-    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-  }),
-  ageRange: z.enum(["3-below", "4-6", "7-10", "11-13", "14-17", "18+"]),
-  package: z.enum(["adventure", "bushcraft", "nature-carnival", "family-corporate"]),
-  eventDate: z.date({
-    required_error: "Event date is required",
-  }),
-  location: z.enum(["karura-gate-f", "karura-gate-a", "tigoni", "ngong", "other"], {
-    required_error: "Please select a location",
-  }),
-  customLocation: z.string().max(CUSTOM_LOCATION_MAX).optional(),
-  decor: z.boolean().default(false),
-  catering: z.boolean().default(false),
-  email: z.string().email("Invalid email address"),
-  phone: z.string().min(1, "Phone number is required").max(20),
-  consent: z.boolean().default(false),
-  participationConsent: z.literal(true, {
-    errorMap: () => ({ message: "You must read and accept the participation form" }),
-  }),
-  })
-  .superRefine((data, ctx) => {
-    // Blocks the submit; the message itself is shown under the running total.
-    const headcount = teamHeadcountErrors(data.adultsNumber, data.childrenNumber);
-    if (headcount.total) ctx.addIssue({ code: z.ZodIssueCode.custom, message: headcount.total, path: ["totalExpected"] });
-    const venue = customLocationError(data.location, data.customLocation);
-    if (venue) ctx.addIssue({ code: z.ZodIssueCode.custom, message: venue, path: ["customLocation"] });
-  });
+const AGE_RANGES = ["3-below", "4-6", "7-10", "11-13", "14-17", "18+"] as const;
+const todayKey = () => dateKey(new Date());
 
-type TeamBuildingFormData = z.infer<typeof teamBuildingSchema>;
+/** The rules depend on the rates saved in the editor, so the schema is built from them. */
+const buildSchema = (pricing: TeamBuildingPricing) =>
+  z
+    .object({
+      organisation: z.string().trim().min(2, "Organisation name is required").max(150),
+      contactPerson: z.string().trim().min(2, "Contact person is required").max(100),
+      groupSize: z.string().trim().min(1, "Group size is required"),
+      childrenNumber: z.string().trim().optional(),
+      ageRange: z.enum(AGE_RANGES).optional(),
+      format: z.enum(["2-3-hours", "half-day", "full-day", "overnight"], {
+        errorMap: () => ({ message: "Please select a format" }),
+      }),
+      location: z.string({ required_error: "Please select a venue" }).refine((v) => !!tbVenue(pricing, v), "Please select a venue"),
+      customLocation: z.string().max(CUSTOM_LOCATION_MAX).optional(),
+      programme: z.enum(TB_PROGRAMME_IDS, { errorMap: () => ({ message: "Please select a programme" }) }),
+      teamChangeNote: z
+        .string()
+        .trim()
+        .min(5, "Tell us in a sentence what has changed in the team")
+        .max(1000, "Keep this under 1,000 characters"),
+      eventDate: z.date({ required_error: "Event date is required" }),
+      extras: z.array(z.string()).default([]),
+      decor: z.boolean().default(false),
+      catering: z.boolean().default(false),
+      email: z.string().trim().email("Invalid email address").max(255),
+      phone: z.string().trim().min(1, "Phone number is required").max(20),
+      consent: z.boolean().default(false),
+      participationConsent: z.literal(true, {
+        errorMap: () => ({ message: "You must read and accept the participation form" }),
+      }),
+    })
+    .superRefine((data, ctx) => {
+      const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+      const rules = tbRuleErrors(
+        { venue: data.location, format: data.format, groupSize: data.groupSize, extras: data.extras, programme: data.programme },
+        pricing,
+      );
+      if (rules.groupSize) issue("groupSize", rules.groupSize);
+      if (rules.format) issue("format", rules.format);
+      if (rules.extras) issue("extras", rules.extras);
+      const children = data.childrenNumber ? parseCount(data.childrenNumber) : 0;
+      if (children === null) issue("childrenNumber", "Enter the number of children as a whole number");
+      else if (children > (parseCount(data.groupSize) ?? 0)) issue("childrenNumber", "Children cannot exceed the group size");
+      const venue = customLocationError(data.location, data.customLocation);
+      if (venue) issue("customLocation", venue);
+      if (data.eventDate) {
+        const day = dateKey(data.eventDate);
+        if (day < todayKey()) issue("eventDate", "Please choose a future date");
+        else if (day < tbEarliestDate(todayKey(), data.format, pricing)) {
+          issue("eventDate", "Overnight programmes need 4 to 6 weeks' notice. Please choose a later date.");
+        }
+      }
+    });
 
-interface CMSConfig {
-  title: string;
-  subtitle: string;
-  description: string;
-  featuredImage: string;
-  packages: Array<{
-    id: string;
-    title: string;
-    description: string;
-    features: string[];
-    image?: string;
-  }>;
-  sampleFlow: Array<{
-    title: string;
-    description: string;
-  }>;
-  formTitle: string;
-  ctaText: string;
-  seo: {
-    metaTitle: string;
-    metaDescription: string;
-    keywords: string;
-  };
+type TeamBuildingFormData = z.infer<ReturnType<typeof buildSchema>>;
+
+const audienceIcons = [<Building className="w-6 h-6" />, <School className="w-6 h-6" />, <Heart className="w-6 h-6" />];
+
+interface BookingResult {
+  kind: "enquiry" | "paid" | "conflict" | "payment-issue";
+  quoteNumber: string;
+  message?: string;
+  qrCodeDataUrl?: string;
+  row: Record<string, unknown>;
 }
 
-interface ActivityDetail {
-  id: string;
-  title: string;
-  icon: React.ReactNode;
-  shortDescription: string;
-  fullDescription: string;
-  benefits: string[];
-}
+const SITE = "https://amusekenya.co.ke";
+const PAGE_URL = `${SITE}/group-activities/team-building`;
 
-const teamBuildingActivities: ActivityDetail[] = [
-  {
-    id: "outdoor-challenges",
-    title: "Outdoor Challenges",
-    icon: <Target className="w-6 h-6" />,
-    shortDescription: "Collaborative problem-solving and adventure-based tasks.",
-    fullDescription:
-      "Collaborative problem-solving and adventure-based tasks that foster teamwork and creative thinking. Teams work together to overcome obstacles, communicate effectively, and achieve shared goals.",
-    benefits: ["Teamwork", "Creative Thinking", "Communication", "Shared Achievement"],
-  },
-  {
-    id: "leadership-programs",
-    title: "Leadership Programs",
-    icon: <Users className="w-6 h-6" />,
-    shortDescription: "Scenario-based challenges for decision-making and leadership.",
-    fullDescription:
-      "Scenario-based challenges designed to develop decision-making, communication, and leadership skills. Participants take on leadership roles in dynamic outdoor scenarios that mirror workplace challenges.",
-    benefits: ["Decision-Making", "Communication", "Leadership Skills", "Strategic Thinking"],
-  },
-  {
-    id: "bushcraft-survival",
-    title: "Bushcraft & Survival Skills",
-    icon: <Flame className="w-6 h-6" />,
-    shortDescription: "Hands-on learning for resourcefulness and adaptability.",
-    fullDescription:
-      "Hands-on learning that encourages resourcefulness, teamwork, and adaptability. Teams learn practical outdoor skills including shelter building, fire safety, and navigation while building trust and cooperation.",
-    benefits: ["Resourcefulness", "Teamwork", "Adaptability", "Trust Building"],
-  },
-  {
-    id: "orienteering",
-    title: "Orienteering & Navigation",
-    icon: <Compass className="w-6 h-6" />,
-    shortDescription: "Map-reading and navigation skills through team challenges.",
-    fullDescription:
-      "Build map-reading and navigation skills while working together to overcome challenges. Teams navigate through natural terrain using maps and compasses, developing spatial awareness and collaborative problem-solving.",
-    benefits: ["Map Reading", "Navigation", "Spatial Awareness", "Collaborative Problem-Solving"],
-  },
-  {
-    id: "mountain-biking",
-    title: "Mountain Biking & Adventure Trails",
-    icon: <Mountain className="w-6 h-6" />,
-    shortDescription: "Promote trust and resilience through thrilling courses.",
-    fullDescription:
-      "Promote trust, resilience, and encouragement as teams tackle thrilling courses together. Participants support each other through challenging terrain, building confidence and team morale.",
-    benefits: ["Trust", "Resilience", "Encouragement", "Team Morale"],
-  },
-  {
-    id: "archery",
-    title: "Archery Challenges",
-    icon: <Focus className="w-6 h-6" />,
-    shortDescription: "Focus, precision, and encouragement in a competitive environment.",
-    fullDescription:
-      "Focus, precision, and encouragement in a fun, competitive environment. Team archery challenges build concentration while fostering friendly competition and mutual support.",
-    benefits: ["Focus", "Precision", "Friendly Competition", "Mutual Support"],
-  },
-];
-
-const audienceTypes = [
-  {
-    id: "corporates",
-    title: "Corporates",
-    icon: <Building className="w-6 h-6" />,
-    description: "Enhance collaboration, leadership, and morale through outdoor challenges.",
-  },
-  {
-    id: "schools",
-    title: "Schools",
-    icon: <School className="w-6 h-6" />,
-    description: "Teach teamwork, leadership, and resilience to students/teachers in a safe, experiential setting.",
-  },
-  {
-    id: "community",
-    title: "Community & Youth Groups",
-    icon: <Heart className="w-6 h-6" />,
-    description: "Build confidence, cooperation, and problem-solving skills through active, hands-on learning.",
-  },
-];
+const functionErrorMessage = async (error: unknown): Promise<string> => {
+  const failure = error as { message?: string; context?: { json?: () => Promise<{ error?: unknown }> } } | null;
+  try {
+    const body = await failure?.context?.json?.();
+    if (body?.error) return String(body.error);
+  } catch {
+    // The response had no readable body; fall through to the generic message.
+  }
+  return failure?.message || "Verification failed";
+};
 
 const TeamBuildingProgram = () => {
   const { isSignedIn, isLoading: authLoading, profile: clientProfile } = useClientAuth();
   const [showBenefitsDialog, setShowBenefitsDialog] = useState(false);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
   const { config: cmsConfig, isLoading, refresh } = useTeamBuildingPageConfig();
-  const [selectedActivity, setSelectedActivity] = useState<ActivityDetail | null>(null);
+  const [result, setResult] = useState<BookingResult | null>(null);
+  const submitActionRef = useRef<"book" | "pay">("book");
 
   // Listen for CMS updates
   useEffect(() => {
@@ -215,31 +154,78 @@ const TeamBuildingProgram = () => {
     return () => window.removeEventListener("cms-content-updated", handleCMSUpdate);
   }, [refresh]);
 
+  const pricing = cmsConfig?.pricing;
+  const schema = useMemo(() => (pricing ? buildSchema(pricing) : null), [pricing]);
+
   const {
     register,
     handleSubmit,
     setValue,
+    setError,
     control,
     watch,
     reset,
-    formState: { errors, isSubmitting, isSubmitted },
+    formState: { errors, isSubmitting },
   } = useForm<TeamBuildingFormData>({
-    resolver: zodResolver(teamBuildingSchema),
+    resolver: (values, context, options) =>
+      schema ? zodResolver(schema)(values, context, options) : { values: {}, errors: {} },
     defaultValues: {
+      extras: [],
+      childrenNumber: "0",
       decor: false,
       catering: false,
       consent: false,
     },
   });
 
-  const consent = watch("consent");
   const selectedLocation = watch("location");
-  const totalExpected = teamHeadcountTotal(watch("adultsNumber"), watch("childrenNumber"));
-  // Shown as soon as a submit is attempted, alongside the other field messages.
-  const venueError =
-    errors.customLocation?.message ||
-    (isSubmitted ? customLocationError(selectedLocation, watch("customLocation")) : null);
-  const totalError = isSubmitted && totalExpected === 0 ? "At least 1 person must be expected" : null;
+  const selectedFormat = watch("format");
+  const selectedProgramme = watch("programme");
+  const selectedExtras = watch("extras") || [];
+  const groupSizeText = watch("groupSize");
+  const decor = watch("decor");
+  const catering = watch("catering");
+  const eventDate = watch("eventDate");
+
+  const venue = pricing ? tbVenue(pricing, selectedLocation) : null;
+  const groupSize = parseCount(groupSizeText);
+  const estimate = useMemo(
+    () =>
+      pricing
+        ? estimateTeamBuilding(
+            { venue: selectedLocation, format: selectedFormat, groupSize: groupSizeText, extras: selectedExtras, decor, catering },
+            pricing,
+          )
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pricing, selectedLocation, selectedFormat, groupSizeText, selectedExtras.join("|"), decor, catering],
+  );
+  const liveRules = pricing
+    ? tbRuleErrors(
+        { venue: selectedLocation, format: selectedFormat, groupSize: groupSizeText || "0", extras: selectedExtras, programme: selectedProgramme },
+        pricing,
+      )
+    : {};
+
+  // Locked days for the chosen venue. The database re-checks on submit, so a stale list cannot double-book.
+  const { data: lockedDates = [], refetch: refetchLocked } = useQuery({
+    queryKey: ["team-building-unavailable-dates", selectedLocation || ""],
+    queryFn: () => teamBuildingLockService.getUnavailableDates(selectedLocation),
+    enabled: !!selectedLocation,
+    staleTime: 60_000,
+  });
+  const lockedKeys = useMemo(() => new Set(lockedDates.map(dateKey)), [lockedDates]);
+  const minDate = pricing ? parseLocalDate(tbEarliestDate(todayKey(), selectedFormat, pricing)) : new Date();
+
+  // A date picked for one venue or format may not be available for another.
+  useEffect(() => {
+    if (!eventDate || !pricing) return;
+    const day = dateKey(eventDate);
+    if (lockedKeys.has(day) || day < tbEarliestDate(todayKey(), selectedFormat, pricing)) {
+      setValue("eventDate", undefined as unknown as Date, { shouldValidate: false });
+      toast.info("That date is not available for this choice. Please pick another date.");
+    }
+  }, [eventDate, lockedKeys, selectedFormat, pricing, setValue]);
 
   // Benefits dialog for non-signed-in users
   useEffect(() => {
@@ -270,7 +256,15 @@ const TeamBuildingProgram = () => {
     }
   }, [clientProfile, isSignedIn, setValue]);
 
+  const toggleExtra = (id: string, checked: boolean) => {
+    const next = checked ? [...selectedExtras, id] : selectedExtras.filter((e) => e !== id);
+    setValue("extras", Array.from(new Set(next)), { shouldValidate: true });
+  };
+
   const onSubmit = async (data: TeamBuildingFormData) => {
+    if (!pricing) return;
+    const action = submitActionRef.current;
+
     // Security checks: prevent duplicates and rate limiting
     const securityCheck = await performSecurityChecks(data, "team-building");
     if (!securityCheck.allowed) {
@@ -278,240 +272,503 @@ const TeamBuildingProgram = () => {
       return;
     }
 
+    const dateTaken = () => {
+      setError("eventDate", { message: TB_DATE_LOCKED_MESSAGE });
+      toast.error(TB_DATE_LOCKED_MESSAGE);
+      refetchLocked();
+    };
+
     try {
-      const { teamBuildingService } = await import("@/services/programRegistrationService");
-      const registration = await teamBuildingService.create(data);
-      const venue = locationDisplay(
+      // Availability may have changed since the calendar was opened.
+      const fresh = await teamBuildingLockService.getUnavailableDates(data.location);
+      if (fresh.some((d) => dateKey(d) === dateKey(data.eventDate))) return dateTaken();
+
+      const venueDisplay = locationDisplay(
         { location: data.location, custom_location: normalizeCustomLocation(data.location, data.customLocation) },
         "team-building",
       );
+      const venueLabel = venueDisplay.isClientVenue ? venueDisplay.label : tbVenue(pricing, data.location)?.label || venueDisplay.label;
+      const quote = estimateTeamBuilding(
+        { venue: data.location, format: data.format, groupSize: data.groupSize, extras: data.extras, decor: data.decor, catering: data.catering },
+        pricing,
+      );
+      const id = crypto.randomUUID();
+      const quoteNumber = generateTbQuoteNumber();
+      const qrCode = JSON.stringify({ type: "team_building_booking", id, quote: quoteNumber });
 
-      await leadsService.createLead({
-        full_name: "Team Building Inquiry",
-        email: data.email,
-        phone: data.phone,
-        program_type: "team-building",
-        program_name: data.package,
-        form_data: data,
-        source: "website_registration",
-      });
+      const { teamBuildingService } = await import("@/services/programRegistrationService");
+      let saved: Awaited<ReturnType<typeof teamBuildingService.create>>;
+      try {
+        saved = await teamBuildingService.create({
+          ...data,
+          id,
+          venueLabel,
+          estimatedTotal: quote.calculatedTotal,
+          quoteNumber,
+          qrCode,
+        });
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === TB_DATE_LOCKED) return dateTaken();
+        throw error;
+      }
+
+      try {
+        await leadsService.createLead({
+          full_name: data.contactPerson,
+          email: data.email,
+          phone: data.phone,
+          program_type: "team-building",
+          program_name: data.programme,
+          form_data: { ...data, quoteNumber, estimatedTotal: quote.calculatedTotal },
+          source: "website_registration",
+        });
+      } catch (leadError) {
+        console.error("Lead capture failed:", leadError);
+      }
 
       const { supabase } = await import("@/integrations/supabase/client");
-      const { data: emailData, error: emailError } = await supabase.functions.invoke("send-confirmation-email", {
-        body: {
-          email: data.email,
-          programType: "team-building",
-          registrationDetails: {
-            occasion: data.occasion,
-            package: data.package,
-            eventDate: data.eventDate,
-            location: venue.label,
-            clientVenue: venue.isClientVenue ? venue.label : undefined,
-            adultsNumber: data.adultsNumber,
-            childrenNumber: data.childrenNumber,
-            expectedPeople: teamHeadcountTotal(data.adultsNumber, data.childrenNumber),
-            registrationId: registration && "id" in registration ? registration.id : undefined,
-          },
-        },
-      });
+      // The quotation email; also notifies staff. A failure here must never undo the booking.
+      const sendQuotationEmail = async () => {
+        try {
+          const { error: emailError } = await supabase.functions.invoke("send-confirmation-email", {
+            body: {
+              email: data.email,
+              programType: "team-building",
+              registrationDetails: {
+                registrationId: id,
+                parentName: data.contactPerson,
+                organisation: data.organisation,
+                contactPerson: data.contactPerson,
+                groupSize: quote.groupSize,
+                expectedPeople: quote.groupSize,
+                format: data.format,
+                programme: data.programme,
+                location: venueLabel,
+                clientVenue: venueDisplay.isClientVenue ? venueLabel : undefined,
+                eventDate: dateKey(data.eventDate),
+                extras: data.extras,
+                decor: data.decor,
+                catering: data.catering,
+                teamChangeNote: data.teamChangeNote,
+                estimatedTotal: quote.calculatedTotal,
+                quoteNumber,
+              },
+            },
+          });
+          if (emailError) console.error("Quotation email failed:", emailError);
+        } catch (emailError) {
+          console.error("Quotation email failed:", emailError);
+        }
+      };
 
-      if (emailError) {
-        throw emailError;
-      }
-      toast.success(
-        cmsConfig?.formConfig?.messages?.successMessage ||
-          "Registration submitted successfully! Check your email for confirmation.",
-      );
-
-      // Record successful submission for duplicate prevention
       await recordSubmission(data, "team-building");
+      const row = { ...saved, created_at: new Date().toISOString() } as Record<string, unknown>;
+      const finish = (next: BookingResult) => {
+        setResult(next);
+        reset();
+        refetchLocked();
+      };
 
-      reset();
-    } catch (error: any) {
+      // Paying is offered only when the whole price is known and the booking was saved with its details.
+      if (action !== "pay" || !quote.payable || saved.legacy) {
+        await sendQuotationEmail();
+        toast.success(cmsConfig?.formConfig?.messages?.successMessage || "Booking request received.");
+        return finish({ kind: "enquiry", quoteNumber, row });
+      }
+
+      const unpaid = async (message: string) => {
+        await sendQuotationEmail();
+        finish({ kind: "enquiry", quoteNumber, row, message });
+      };
+
+      try {
+        const { openPaystackCheckout, generatePaystackReference } = await import("@/lib/paystack");
+        await openPaystackCheckout({
+          email: data.email,
+          amountKES: quote.calculatedTotal!,
+          reference: generatePaystackReference("AMT"),
+          metadata: {
+            registrationId: id,
+            registrationType: "team-building",
+            quoteNumber,
+            organisation: data.organisation,
+            programName: "Team Building",
+          },
+          onSuccess: async (ref) => {
+            try {
+              // The server checks the payment with Paystack, then locks the date and sends the confirmation.
+              const { data: verified, error: verifyError } = await supabase.functions.invoke("team-building-payment", {
+                body: { reference: ref, registrationId: id },
+              });
+              if (verifyError) throw new Error(await functionErrorMessage(verifyError));
+              if (!verified?.success) throw new Error(verified?.error || "Verification failed");
+              if (verified.conflict) {
+                return finish({ kind: "conflict", quoteNumber, row, message: verified.message });
+              }
+              const { qrCodeService } = await import("@/services/qrCodeService");
+              const qrCodeDataUrl = await qrCodeService.generateQRCode(qrCode).catch(() => undefined);
+              toast.success(cmsConfig?.formConfig?.messages?.paidMessage || "Payment received. Thank you!");
+              finish({ kind: "paid", quoteNumber, row, qrCodeDataUrl });
+            } catch (e) {
+              console.error("Team building payment verification failed:", e);
+              finish({
+                kind: "payment-issue",
+                quoteNumber,
+                row,
+                message: `${(e instanceof Error && e.message) || "We could not confirm your payment yet."} Payment reference: ${ref}`,
+              });
+            }
+          },
+          onClose: () => {
+            unpaid("Payment was not completed, so your date is not reserved yet. We have sent your quotation by email.");
+          },
+        });
+      } catch (e) {
+        console.error("Paystack init error:", e);
+        await unpaid("Online payment could not be started. Your booking request is saved and we have sent your quotation by email.");
+      }
+    } catch (error) {
       console.error("Registration error:", error);
-      console.error("Error details:", error?.message, error?.details, error?.hint);
-      toast.error(
-        cmsConfig?.formConfig?.messages?.errorMessage ||
-          error?.message ||
-          "Failed to submit registration. Please try again.",
-      );
+      toast.error(cmsConfig?.formConfig?.messages?.errorMessage || "Failed to submit registration. Please try again.");
     }
   };
 
-  if (isLoading) {
+  const downloadQuotation = async () => {
+    if (!result || !pricing) return;
+    try {
+      const [{ quotationService }, { invoiceService }] = await Promise.all([
+        import("@/services/quotationService"),
+        import("@/services/invoiceService"),
+      ]);
+      invoiceService.downloadPDF(quotationService.buildTeamBuildingInvoiceShape(result.row, pricing), "quotation");
+    } catch (e) {
+      console.error("Quotation download failed:", e);
+      toast.error("Could not create the quotation file. It is also in your email.");
+    }
+  };
+
+  if (isLoading || !cmsConfig || !pricing) {
     return <RegistrationPageSkeleton />;
   }
 
+  const content = cmsConfig.content;
+  const buttons = cmsConfig.formConfig.buttons;
+  const fromText = (row: (typeof content.venueRows)[number]) => {
+    const rate = row.venueKey ? tbVenue(pricing, row.venueKey) : null;
+    if (!rate || rate.perPerson === null) return row.from || "Quoted";
+    return `${formatKes(rate.perPerson)}${rate.eventFee > 0 ? ` per person + ${formatKes(rate.eventFee)} event fee` : ""}`;
+  };
+
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Service",
+        "@id": `${PAGE_URL}#service`,
+        name: content.heading,
+        serviceType: "Corporate and group team building",
+        description: cmsConfig.metaDescription,
+        url: PAGE_URL,
+        provider: { "@type": "Organization", name: "Amuse", url: SITE },
+        areaServed: [
+          { "@type": "City", name: "Nairobi" },
+          { "@type": "AdministrativeArea", name: "Kiambu" },
+          { "@type": "Country", name: "Kenya" },
+        ],
+        offers: pricing.venues
+          .filter((v) => v.perPerson !== null)
+          .map((v) => ({
+            "@type": "Offer",
+            name: `${v.label}${v.eventFee > 0 ? ` (plus KES ${v.eventFee.toLocaleString("en-KE")} event fee)` : ""}`,
+            priceCurrency: "KES",
+            price: v.perPerson,
+            priceSpecification: {
+              "@type": "UnitPriceSpecification",
+              price: v.perPerson,
+              priceCurrency: "KES",
+              unitText: "per person",
+            },
+          })),
+      },
+      {
+        "@type": "FAQPage",
+        "@id": `${PAGE_URL}#faq`,
+        mainEntity: content.faqs.map((faq) => ({
+          "@type": "Question",
+          name: faq.question,
+          acceptedAnswer: { "@type": "Answer", text: faq.answer },
+        })),
+      },
+    ],
+  };
+
+  const fieldError = (message?: string) => (message ? <p className="text-destructive text-sm mt-1">{message}</p> : null);
+  const payHint = !estimate?.payable
+    ? estimate?.quoted.length
+      ? "Pay in full is available for day programmes with no quoted extras. Book now and we will send your quotation."
+      : "Choose a venue, format and group size to see whether you can pay in full now."
+    : null;
+
   return (
     <div className="min-h-screen bg-background">
+      <SEOHead
+        title={cmsConfig.metaTitle}
+        description={cmsConfig.metaDescription}
+        keywords={cmsConfig.keywords}
+        canonical={PAGE_URL}
+        structuredData={structuredData}
+      />
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8">
           <Link to="/" className="inline-flex items-center gap-2 text-primary hover:text-primary/80 font-medium">
             <ArrowLeft size={20} />
-            {cmsConfig?.formConfig?.buttons?.back || "Back to Home"}
+            {buttons.back || "Back to Home"}
           </Link>
         </div>
 
         {/* Hero Section */}
         <div className="mb-12">
           <div className="flex items-center gap-3 mb-4">
-            <div className="bg-primary/10 rounded-full p-3">
+            <div className="bg-primary/10 rounded-full p-3 shrink-0">
               <PartyPopper className="w-8 h-8 text-primary" />
             </div>
             <div>
-              <h1 className="text-4xl md:text-5xl font-bold text-primary">{cmsConfig?.title || "Team Building"}</h1>
-              <p className="text-lg text-muted-foreground">
-                {cmsConfig?.subtitle || "Strengthen Teams Through Adventure"}
-              </p>
+              <h1 className="text-4xl md:text-5xl font-bold text-primary">{content.heading}</h1>
+              <p className="text-lg text-muted-foreground">{content.tagline}</p>
             </div>
           </div>
-          <p className="text-xl text-muted-foreground leading-relaxed max-w-4xl">
-            {cmsConfig?.description ||
-              "We believe the best teams are built through shared experiences, challenges, and outdoor adventure. Our team-building programs are designed to help organizations, schools, and groups connect, collaborate, and perform better together—all while enjoying the great outdoors."}
-          </p>
+          {content.quickAnswer?.trim() && (
+            <p className="text-xl text-muted-foreground leading-relaxed max-w-4xl">{content.quickAnswer}</p>
+          )}
+          {content.intro?.trim() && (
+            <p className="text-lg text-muted-foreground leading-relaxed max-w-4xl mt-4">{content.intro}</p>
+          )}
         </div>
 
         {/* Two Column Layout */}
         <div className="grid lg:grid-cols-2 gap-12 items-start">
           {/* Left Column - Information */}
-          <div className="space-y-8">
+          <div className="space-y-8 min-w-0">
             {/* Featured Image */}
             <div className="relative h-80 rounded-2xl overflow-hidden">
               <DynamicMedia
-                mediaType="photo"
-                mediaUrl={cmsConfig?.featuredMediaUrl || adventureImage}
+                mediaType={cmsConfig.mediaType}
+                mediaUrl={cmsConfig.featuredMediaUrl || adventureImage}
                 fallbackImage={adventureImage}
-                altText="Team building activities"
+                thumbnailUrl={cmsConfig.videoThumbnail}
+                altText={content.imageAlt}
                 className="w-full h-full object-cover"
                 isLoading={isLoading}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
             </div>
 
-            {/* Why Choose Us */}
+            {/* Quick facts */}
             <Card className="p-6 bg-accent/30">
-              <h2 className="text-xl font-bold text-primary mb-4">Why Choose Amuse Kenya for Team-Building?</h2>
-              <div className="space-y-3">
-                <div className="flex items-start gap-3">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
-                  <div>
-                    <strong>Adventure-Focused Learning:</strong> Engaging activities like orienteering, archery,
-                    obstacle courses, mountain biking, and bushcraft build problem-solving, communication, and
-                    leadership skills.
+              <h2 className="text-xl font-bold text-primary mb-4">Quick facts</h2>
+              <dl className="space-y-3">
+                {content.quickFacts.map((fact) => (
+                  <div key={fact.question}>
+                    <dt className="font-semibold">{fact.question}</dt>
+                    <dd className="text-muted-foreground">{fact.answer}</dd>
                   </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
-                  <div>
-                    <strong>Tailored Programs:</strong> Each session is customized to your team's size, objectives, and
-                    skill levels, ensuring maximum impact.
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
-                  <div>
-                    <strong>Safe & Professional:</strong> All activities are guided by trained facilitators with a focus
-                    on safety, inclusivity, and structured fun.
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
-                  <div>
-                    <strong>Measurable Outcomes:</strong> Our programs are designed to improve teamwork, morale,
-                    resilience, and strategic thinking.
-                  </div>
-                </div>
-              </div>
+                ))}
+              </dl>
             </Card>
 
-            {/* Translating Adventure Section */}
+            {/* How every programme works */}
             <Card className="p-6 bg-primary/5">
-              <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-                <Target className="w-5 h-5 text-primary" />
-                Translating Adventure into Workplace Success
-              </h3>
-              <p className="text-muted-foreground mb-4">
-                Our approach ensures that the skills your team develops outdoors carry over to the team environment:
-              </p>
-              <div className="grid grid-cols-1 gap-3">
-                <div className="bg-background rounded-lg p-3">
-                  <strong className="text-primary">Communication:</strong>
-                  <p className="text-sm text-muted-foreground">
-                    Participants practice listening, clear messaging, and feedback in real-time challenges.
-                  </p>
-                </div>
-                <div className="bg-background rounded-lg p-3">
-                  <strong className="text-primary">Collaboration:</strong>
-                  <p className="text-sm text-muted-foreground">
-                    Team tasks reinforce trust, cooperation, and shared responsibility.
-                  </p>
-                </div>
-                <div className="bg-background rounded-lg p-3">
-                  <strong className="text-primary">Leadership:</strong>
-                  <p className="text-sm text-muted-foreground">
-                    Adventure scenarios allow natural leaders to emerge and inspire their peers.
-                  </p>
-                </div>
-                <div className="bg-background rounded-lg p-3">
-                  <strong className="text-primary">Problem-Solving:</strong>
-                  <p className="text-sm text-muted-foreground">
-                    Teams develop strategies, adapt to change, and think creatively under pressure.
-                  </p>
-                </div>
-                <div className="bg-background rounded-lg p-3">
-                  <strong className="text-primary">Resilience & Morale:</strong>
-                  <p className="text-sm text-muted-foreground">
-                    Overcoming outdoor challenges fosters confidence, motivation, and a positive team culture.
-                  </p>
-                </div>
-              </div>
+              <h2 className="text-xl font-bold text-primary mb-4">How every programme works</h2>
+              <ol className="grid grid-cols-1 gap-3">
+                {content.howItWorksSteps.map((step, index) => (
+                  <li key={step.title} className="bg-background rounded-lg p-3">
+                    <strong className="text-primary">
+                      {index + 1}. {step.title}:
+                    </strong>
+                    <p className="text-sm text-muted-foreground">{step.text}</p>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-muted-foreground mt-4">{content.howItWorksAfter}</p>
             </Card>
 
-            {/* Activities We Offer */}
+            {/* Seven programmes */}
             <div>
-              <h2 className="text-xl font-bold text-primary mb-4">Team-Building Activities We Offer</h2>
-              <p className="text-muted-foreground mb-4">Click on any activity to learn more:</p>
-              <div className="grid grid-cols-2 gap-3">
-                {teamBuildingActivities.map((activity) => (
-                  <Card
-                    key={activity.id}
-                    className="p-4 cursor-pointer hover:shadow-lg transition-all hover:border-primary/50"
-                    onClick={() => setSelectedActivity(activity)}
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      <div className="bg-primary/10 rounded-full p-2 text-primary">{activity.icon}</div>
-                      <h4 className="font-semibold text-sm">{activity.title}</h4>
-                    </div>
-                    <p className="text-xs text-muted-foreground">{activity.shortDescription}</p>
+              <h2 className="text-xl font-bold text-primary mb-4">Seven programmes</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {content.programmes.map((programme) => (
+                  <Card key={programme.id} className="p-4 hover:shadow-lg transition-all hover:border-primary/50">
+                    <h3 className="font-semibold mb-2">{programme.name}</h3>
+                    <p className="text-sm text-muted-foreground">{programme.whatHappens}</p>
+                    <p className="text-sm mt-2">
+                      <strong className="text-primary">Best for:</strong> {programme.bestFor}
+                    </p>
                   </Card>
                 ))}
               </div>
             </div>
 
+            {/* Venues and rates */}
+            <div>
+              <h2 className="text-xl font-bold text-primary mb-4">Venues and rates (per person, from)</h2>
+              <Card className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Venue</TableHead>
+                      <TableHead>Activities</TableHead>
+                      <TableHead>Duration</TableHead>
+                      <TableHead>From</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {content.venueRows.map((row) => (
+                      <TableRow key={row.venue}>
+                        <TableCell className="font-medium">{row.venue}</TableCell>
+                        <TableCell>{row.activities}</TableCell>
+                        <TableCell>{row.duration}</TableCell>
+                        <TableCell>{fromText(row)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+              <p className="text-sm text-muted-foreground mt-3">{content.ratesNote}</p>
+            </div>
+
+            {/* Extras */}
+            <div>
+              <h2 className="text-xl font-bold text-primary mb-4">Extras</h2>
+              <Card className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Extra</TableHead>
+                      <TableHead>From</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {content.extras.map((row) => (
+                      <TableRow key={row.extra}>
+                        <TableCell>{row.extra}</TableCell>
+                        <TableCell className="whitespace-nowrap">{row.from}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+              <p className="text-sm text-muted-foreground mt-3">{content.extrasNote}</p>
+            </div>
+
+            {/* What's included */}
+            <Card className="p-6 bg-accent/30">
+              <h2 className="text-xl font-bold text-primary mb-4">What's included</h2>
+              <ul className="space-y-3">
+                {content.included.map((item) => (
+                  <li key={item} className="flex items-start gap-3">
+                    <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4">
+                <strong>Please bring:</strong> <span className="text-muted-foreground">{content.bring}</span>
+              </p>
+            </Card>
+
+            {/* Safety, accessibility and weather */}
+            <Card className="p-6 bg-primary/5">
+              <h2 className="text-xl font-bold text-primary mb-4">Safety, accessibility and weather</h2>
+              <ul className="space-y-3">
+                {content.safety.map((item) => (
+                  <li key={item} className="flex items-start gap-3">
+                    <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="grid grid-cols-1 gap-3 mt-4">
+                {content.safetyNotes.map((note) => (
+                  <div key={note.title} className="bg-background rounded-lg p-3">
+                    <strong className="text-primary">{note.title}:</strong>
+                    <p className="text-sm text-muted-foreground">{note.text}</p>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            {/* Why Choose Us */}
+            <Card className="p-6 bg-accent/30">
+              <h2 className="text-xl font-bold text-primary mb-4">Why Choose Amuse Kenya for Team-Building?</h2>
+              <div className="space-y-3">
+                {content.whyChooseUs.map((item) => (
+                  <div key={item.title} className="flex items-start gap-3">
+                    <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-1" />
+                    <div>
+                      <strong>{item.title}:</strong> {item.text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
             {/* Who We Work With */}
             <div>
               <h2 className="text-xl font-bold text-primary mb-4">Who We Work With</h2>
               <div className="space-y-3">
-                {audienceTypes.map((audience) => (
-                  <Card key={audience.id} className="p-4">
+                {content.audiences.map((audience, index) => (
+                  <Card key={audience.title} className="p-4">
                     <div className="flex items-center gap-3">
-                      <div className="bg-primary/10 rounded-full p-2 text-primary">{audience.icon}</div>
+                      <div className="bg-primary/10 rounded-full p-2 text-primary">
+                        {audienceIcons[index % audienceIcons.length]}
+                      </div>
                       <div>
-                        <h4 className="font-semibold">{audience.title}</h4>
-                        <p className="text-sm text-muted-foreground">{audience.description}</p>
+                        <h3 className="font-semibold">{audience.title}</h3>
+                        <p className="text-sm text-muted-foreground">{audience.text}</p>
                       </div>
                     </div>
                   </Card>
                 ))}
               </div>
             </div>
+
+            {/* How to book */}
+            <div>
+              <h2 className="text-xl font-bold text-primary mb-4">How to book</h2>
+              <p className="text-muted-foreground">{content.howToBook}</p>
+            </div>
+
+            {/* FAQ */}
+            <div>
+              <h2 className="text-xl font-bold text-primary mb-4">Questions clients ask</h2>
+              <Accordion type="single" collapsible className="w-full">
+                {content.faqs.map((faq, index) => (
+                  <AccordionItem key={faq.question} value={`faq-${index}`}>
+                    <AccordionTrigger className="text-left">{faq.question}</AccordionTrigger>
+                    <AccordionContent className="text-muted-foreground">{faq.answer}</AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+            </div>
+
+            <Card className="p-6 bg-primary/5">
+              <p>
+                <strong className="text-primary">{content.cta}</strong> Call{" "}
+                <a href="tel:+254114705763" className="text-primary underline">+254 114 705 763</a> or email{" "}
+                <a href="mailto:info@amusekenya.co.ke" className="text-primary underline">info@amusekenya.co.ke</a>.
+              </p>
+              <p className="text-sm text-muted-foreground mt-3">
+                Planning something else? See{" "}
+                <Link to="/group-activities/parties" className="text-primary underline">Parties</Link> for celebrations,{" "}
+                <Link to="/programs/school-experience" className="text-primary underline">School experiences</Link> and{" "}
+                <Link to="/experiences/kenyan-experiences" className="text-primary underline">Kenyan Experiences</Link>.
+              </p>
+            </Card>
           </div>
 
           {/* Right Column - Registration Form */}
-          <Card className="p-8 sticky top-8">
-            <h3 className="text-2xl font-bold text-primary mb-6">
-              {cmsConfig?.formConfig?.formTitle || "Book Your Team-Building Experience"}
-            </h3>
+          <Card className="p-8 lg:sticky lg:top-8 min-w-0 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
+            <h2 className="text-2xl font-bold text-primary mb-6">{cmsConfig.formConfig.formTitle}</h2>
 
             <SignUpBenefitsDialog open={showBenefitsDialog} onOpenChange={setShowBenefitsDialog} />
 
@@ -525,70 +782,50 @@ const TeamBuildingProgram = () => {
               </div>
             )}
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-              <div>
-                <Label className="text-base font-medium">
-                  {cmsConfig?.formConfig?.fields?.occasion?.label || "Occasion"} *
-                </Label>
-                <Select onValueChange={(value) => setValue("occasion", value as any)}>
-                  <SelectTrigger className="mt-2">
-                    <SelectValue
-                      placeholder={cmsConfig?.formConfig?.fields?.occasion?.placeholder || "Select occasion"}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="birthday">Birthday</SelectItem>
-                    <SelectItem value="family">Family</SelectItem>
-                    <SelectItem value="corporate">Corporate</SelectItem>
-                  </SelectContent>
-                </Select>
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="organisation" className="text-base font-medium">Organisation name *</Label>
+                  <Input id="organisation" {...register("organisation")} maxLength={150} className="mt-2" placeholder="Company or organisation" />
+                  {fieldError(errors.organisation?.message)}
+                </div>
+                <div>
+                  <Label htmlFor="contactPerson" className="text-base font-medium">Contact person *</Label>
+                  <Input id="contactPerson" {...register("contactPerson")} maxLength={100} className="mt-2" placeholder="Full name" />
+                  {fieldError(errors.contactPerson?.message)}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="adultsNumber" className="text-base font-medium">
-                    Adults *
-                  </Label>
+                  <Label htmlFor="groupSize" className="text-base font-medium">Group size *</Label>
                   <Input
-                    id="adultsNumber"
-                    {...register("adultsNumber")}
+                    id="groupSize"
+                    {...register("groupSize")}
                     type="number"
                     inputMode="numeric"
+                    min={pricing.minGroupSize}
                     className="mt-2"
-                    placeholder="Number of adults"
+                    placeholder={`${pricing.minGroupSize} to 400+`}
                   />
-                  {errors.adultsNumber && (
-                    <p className="text-destructive text-sm mt-1">{errors.adultsNumber.message}</p>
-                  )}
+                  {fieldError(errors.groupSize?.message)}
                 </div>
                 <div>
-                  <Label htmlFor="childrenNumber" className="text-base font-medium">
-                    Children *
-                  </Label>
-                  <Input
-                    id="childrenNumber"
-                    {...register("childrenNumber")}
-                    type="number"
-                    inputMode="numeric"
-                    className="mt-2"
-                    placeholder="Number of children"
-                  />
-                  {errors.childrenNumber && (
-                    <p className="text-destructive text-sm mt-1">{errors.childrenNumber.message}</p>
-                  )}
+                  <Label htmlFor="childrenNumber" className="text-base font-medium">Of whom children</Label>
+                  <Input id="childrenNumber" {...register("childrenNumber")} type="number" inputMode="numeric" min={0} className="mt-2" placeholder="0" />
+                  {fieldError(errors.childrenNumber?.message)}
                 </div>
                 <p className="sm:col-span-2 text-sm text-muted-foreground" aria-live="polite">
-                  {totalExpected === null
-                    ? "Enter adults and children (use 0 if none) to see the total expected."
-                    : `Total expected: ${totalExpected} ${totalExpected === 1 ? "person" : "people"}`}
+                  {groupSize !== null && groupSize > pricing.parallelCircuitsAbove
+                    ? `Above about ${pricing.parallelCircuitsAbove} people we run parallel circuits with a central scoreboard.`
+                    : `Groups of ${pricing.minGroupSize} to 400+ people.`}
                 </p>
-                {totalError && <p className="sm:col-span-2 text-destructive text-sm">{totalError}</p>}
               </div>
 
               <div>
-                <Label className="text-base font-medium">Age Range *</Label>
-                <Select onValueChange={(value) => setValue("ageRange", value as any)}>
-                  <SelectTrigger className="mt-2">
+                <Label className="text-base font-medium">Age range (optional)</Label>
+                <Select value={watch("ageRange") ?? ""} onValueChange={(value) => setValue("ageRange", value as TeamBuildingFormData["ageRange"])}>
+                  <SelectTrigger className="mt-2" aria-label="Age range">
                     <SelectValue placeholder="Select age range" />
                   </SelectTrigger>
                   <SelectContent>
@@ -600,58 +837,26 @@ const TeamBuildingProgram = () => {
                     <SelectItem value="18+">18+ years</SelectItem>
                   </SelectContent>
                 </Select>
-                {errors.ageRange && <p className="text-destructive text-sm mt-1">{errors.ageRange.message}</p>}
               </div>
 
               <div>
-                <Label className="text-base font-medium">Package *</Label>
-                <Select onValueChange={(value) => setValue("package", value as any)}>
-                  <SelectTrigger className="mt-2">
-                    <SelectValue placeholder="Select a package" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="adventure">Outdoor Challenges</SelectItem>
-                    <SelectItem value="bushcraft">Bushcraft & Survival</SelectItem>
-                    <SelectItem value="nature-carnival">Leadership Programs</SelectItem>
-                    <SelectItem value="family-corporate">Mountain Biking & Orienteering</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <Controller
-                name="eventDate"
-                control={control}
-                render={({ field }) => (
-                  <DatePickerField
-                    label="Event Date"
-                    placeholder="Select event date"
-                    value={field.value}
-                    onChange={field.onChange}
-                    error={errors.eventDate?.message}
-                    required
-                  />
-                )}
-              />
-
-              <div>
-                <Label className="text-base font-medium">Location *</Label>
+                <Label className="text-base font-medium">Venue *</Label>
                 <Select
                   value={selectedLocation ?? ""}
-                  onValueChange={(value) => setValue("location", value as any, { shouldValidate: true })}
+                  onValueChange={(value) => setValue("location", value, { shouldValidate: true })}
                 >
-                  <SelectTrigger className="mt-2" aria-label="Location">
-                    <SelectValue placeholder="Select location" />
+                  <SelectTrigger className="mt-2" aria-label="Venue">
+                    <SelectValue placeholder="Select venue" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(TEAM_BUILDING_LOCATIONS).map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
+                    {pricing.venues.map((v) => (
+                      <SelectItem key={v.key} value={v.key}>
+                        {v.label}
                       </SelectItem>
                     ))}
-                    <SelectItem value={OTHER_LOCATION}>{OTHER_LOCATION_LABEL}</SelectItem>
                   </SelectContent>
                 </Select>
-                {errors.location && <p className="text-destructive text-sm mt-1">{errors.location.message}</p>}
+                {fieldError(errors.location?.message)}
               </div>
 
               {selectedLocation === OTHER_LOCATION && (
@@ -669,22 +874,134 @@ const TeamBuildingProgram = () => {
                   <p className="text-sm text-muted-foreground mt-1">
                     Our team will contact you to confirm we can host at this venue.
                   </p>
-                  {venueError && <p className="text-destructive text-sm mt-1">{venueError}</p>}
+                  {fieldError(errors.customLocation?.message)}
                 </div>
               )}
 
               <div>
-                <Label className="text-base font-medium">Add-Ons</Label>
+                <Label className="text-base font-medium">Format *</Label>
+                <Select
+                  value={selectedFormat ?? ""}
+                  onValueChange={(value) => setValue("format", value as TeamBuildingFormData["format"], { shouldValidate: true })}
+                >
+                  <SelectTrigger className="mt-2" aria-label="Format">
+                    <SelectValue placeholder="Select format" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(TB_FORMAT_LABELS).map(([value, label]) => {
+                      const blocked = venue
+                        ? (value === "overnight" && !venue.overnightAllowed) || (venue.shortFormatOnly && value !== "2-3-hours")
+                        : false;
+                      return (
+                        <SelectItem key={value} value={value} disabled={blocked}>
+                          {label}
+                          {blocked ? " (not at this venue)" : ""}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {fieldError(errors.format?.message || (selectedFormat ? liveRules.format : undefined))}
+                {selectedFormat === "overnight" && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Overnight programmes need 4 to 6 weeks' notice and are quoted on venue and tier.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <Label className="text-base font-medium">Programme *</Label>
+                <Select
+                  value={selectedProgramme ?? ""}
+                  onValueChange={(value) => setValue("programme", value as TeamBuildingFormData["programme"], { shouldValidate: true })}
+                >
+                  <SelectTrigger className="mt-2" aria-label="Programme">
+                    <SelectValue placeholder="Select a programme" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {content.programmes
+                      .filter((p) => (TB_PROGRAMME_IDS as readonly string[]).includes(p.id))
+                      .map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                {fieldError(errors.programme?.message)}
+              </div>
+
+              <Controller
+                name="eventDate"
+                control={control}
+                render={({ field }) => (
+                  <DatePickerField
+                    label="Event Date"
+                    placeholder={selectedLocation ? "Select event date" : "Choose a venue first"}
+                    value={field.value}
+                    onChange={field.onChange}
+                    error={errors.eventDate?.message}
+                    disabled={!selectedLocation}
+                    disabledDates={lockedDates}
+                    minDate={minDate}
+                    unavailableNote="Struck-through dates are already booked at this venue."
+                    required
+                  />
+                )}
+              />
+
+              <div>
+                <Label htmlFor="teamChangeNote" className="text-base font-medium">What has changed in the team? *</Label>
+                <Textarea
+                  id="teamChangeNote"
+                  {...register("teamChangeNote")}
+                  maxLength={1000}
+                  rows={3}
+                  className="mt-2"
+                  placeholder="One honest sentence: new people, a merger, a new leader, a tired team..."
+                />
+                {fieldError(errors.teamChangeNote?.message)}
+              </div>
+
+              <div>
+                <Label className="text-base font-medium">Extras (quoted by our team)</Label>
                 <div className="mt-3 space-y-3">
+                  {TB_QUOTED_EXTRAS.map((id) => {
+                    const blocked =
+                      !!venue && ((id === "archery" && !venue.archeryAllowed) || (id === "sound-system" && !venue.soundSystemAllowed));
+                    return (
+                      <div key={id} className="flex items-center space-x-3">
+                        <Checkbox
+                          id={`extra-${id}`}
+                          checked={selectedExtras.includes(id)}
+                          disabled={blocked && !selectedExtras.includes(id)}
+                          onCheckedChange={(checked) => toggleExtra(id, checked === true)}
+                        />
+                        <Label htmlFor={`extra-${id}`} className={blocked ? "text-muted-foreground" : undefined}>
+                          {tbExtraLabel(id)}
+                          {blocked ? ` (not available at ${venue!.label})` : ""}
+                        </Label>
+                      </div>
+                    );
+                  })}
                   <div className="flex items-center space-x-3">
-                    <Checkbox id="decor" {...register("decor")} />
-                    <Label htmlFor="decor">Decoration</Label>
+                    <Controller
+                      name="decor"
+                      control={control}
+                      render={({ field }) => <Checkbox id="decor" checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} />}
+                    />
+                    <Label htmlFor="decor">Décor and branding</Label>
                   </div>
                   <div className="flex items-center space-x-3">
-                    <Checkbox id="catering" {...register("catering")} />
-                    <Label htmlFor="catering">Catering</Label>
+                    <Controller
+                      name="catering"
+                      control={control}
+                      render={({ field }) => <Checkbox id="catering" checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} />}
+                    />
+                    <Label htmlFor="catering">Meals and catering</Label>
                   </div>
                 </div>
+                {fieldError(errors.extras?.message || liveRules.extras)}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -693,15 +1010,43 @@ const TeamBuildingProgram = () => {
                     Email *{autoFilledFields.has("email") && <AutoFilledBadge />}
                   </Label>
                   <Input id="email" type="email" {...register("email")} className="mt-2" placeholder="your@email.com" />
-                  {errors.email && <p className="text-destructive text-sm mt-1">{errors.email.message}</p>}
+                  {fieldError(errors.email?.message)}
                 </div>
                 <div>
                   <Label htmlFor="phone" className="text-base font-medium">
                     Phone *{autoFilledFields.has("phone") && <AutoFilledBadge />}
                   </Label>
                   <Input id="phone" {...register("phone")} className="mt-2" placeholder="+254 114 705763" />
-                  {errors.phone && <p className="text-destructive text-sm mt-1">{errors.phone.message}</p>}
+                  {fieldError(errors.phone?.message)}
                 </div>
+              </div>
+
+              {/* Live estimate */}
+              <div className="rounded-lg border border-primary/20 bg-primary/5 p-4" aria-live="polite" data-testid="tb-estimate">
+                <h3 className="font-semibold text-primary mb-2">Price estimate</h3>
+                {estimate && estimate.calculatedTotal !== null ? (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      {estimate.groupSize} people × {formatKes(estimate.perPerson!)}
+                      {estimate.eventFee > 0 ? ` + ${formatKes(estimate.eventFee)} event fee` : ""}
+                    </p>
+                    <p className="text-2xl font-bold text-primary">{formatKes(estimate.calculatedTotal)}</p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {estimate?.quoted.length
+                      ? "This booking is quoted by our team."
+                      : "Choose a venue, format and group size to see your estimate."}
+                  </p>
+                )}
+                {!!estimate?.quoted.length && (
+                  <p className="text-sm mt-2">
+                    <strong>Quoted separately:</strong> {estimate.quoted.join(", ")}
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground mt-2">
+                  Final pricing depends on group size, venue and activities.
+                </p>
               </div>
 
               <Controller
@@ -736,38 +1081,91 @@ const TeamBuildingProgram = () => {
                 <RefundPolicyDialog />
               </div>
 
-              <Button type="submit" className="w-full" disabled={isSubmitting}>
-                {isSubmitting
-                  ? cmsConfig?.formConfig?.messages?.loadingMessage || "Submitting..."
-                  : cmsConfig?.formConfig?.ctaText || "Book Experience"}
-              </Button>
+              <div className="space-y-3">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={isSubmitting || !estimate?.payable}
+                  onClick={() => (submitActionRef.current = "pay")}
+                >
+                  {isSubmitting && submitActionRef.current === "pay"
+                    ? cmsConfig.formConfig.messages.loadingMessage || "Submitting..."
+                    : `${buttons.payInFull || "Pay in full"}${estimate?.payable ? ` (${formatKes(estimate.calculatedTotal!)})` : ""}`}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  className="w-full"
+                  disabled={isSubmitting}
+                  onClick={() => (submitActionRef.current = "book")}
+                >
+                  {isSubmitting && submitActionRef.current === "book"
+                    ? cmsConfig.formConfig.messages.loadingMessage || "Submitting..."
+                    : buttons.submit || cmsConfig.formConfig.ctaText || "Book"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {payHint ||
+                    "Pay in full reserves your date straight away. Book sends you a quotation; the date is reserved once payment is received."}
+                </p>
+              </div>
             </form>
           </Card>
         </div>
       </div>
 
-      {/* Activity Detail Dialog */}
-      <Dialog open={!!selectedActivity} onOpenChange={() => setSelectedActivity(null)}>
+      {/* Booking result */}
+      <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="bg-primary/10 rounded-full p-3 text-primary">{selectedActivity?.icon}</div>
-              <DialogTitle className="text-2xl">{selectedActivity?.title}</DialogTitle>
-            </div>
+            <DialogTitle className="text-2xl flex items-center gap-2">
+              {result?.kind === "paid" || result?.kind === "enquiry" ? (
+                <CheckCircle className="w-6 h-6 text-primary" />
+              ) : (
+                <AlertTriangle className="w-6 h-6 text-destructive" />
+              )}
+              {result?.kind === "paid"
+                ? "Booking confirmed"
+                : result?.kind === "conflict"
+                  ? "Payment received: date needs attention"
+                  : result?.kind === "payment-issue"
+                    ? "We could not confirm your payment"
+                    : "Booking request received"}
+            </DialogTitle>
             <DialogDescription className="text-base text-foreground">
-              {selectedActivity?.fullDescription}
+              {result?.kind === "paid" &&
+                "Your payment is confirmed and your date is reserved. Your confirmation and QR code are on their way to your email."}
+              {result?.kind === "conflict" && result.message}
+              {result?.kind === "payment-issue" &&
+                `${result.message} Your booking request is saved. Please keep this reference and contact us on +254 114 705 763.`}
+              {result?.kind === "enquiry" &&
+                (result.message ||
+                  "Thank you. Your quotation is on its way to your email and we will send a designed proposal within 5 working days. The date is not reserved until payment is received.")}
             </DialogDescription>
           </DialogHeader>
-          <div className="mt-4">
-            <h4 className="font-semibold mb-3">Key Benefits:</h4>
-            <div className="flex flex-wrap gap-2">
-              {selectedActivity?.benefits.map((benefit, index) => (
-                <span key={index} className="bg-primary/10 text-primary text-sm px-3 py-1 rounded-full">
-                  {benefit}
-                </span>
-              ))}
+          {result && (
+            <div className="space-y-4">
+              <p className="text-sm">
+                <strong>Booking number:</strong> {result.quoteNumber}
+              </p>
+              {result.kind === "paid" && result.qrCodeDataUrl && (
+                <div className="flex flex-col items-center gap-2">
+                  <img src={result.qrCodeDataUrl} alt={`QR code for booking ${result.quoteNumber}`} width={180} height={180} className="rounded-lg border" />
+                  <a href={result.qrCodeDataUrl} download={`amuse-team-building-${result.quoteNumber}.png`} className="text-sm text-primary underline">
+                    Download QR code
+                  </a>
+                </div>
+              )}
+              {result.kind === "enquiry" && (
+                <Button variant="outline" className="w-full" onClick={downloadQuotation}>
+                  <Download className="w-4 h-4 mr-2" />
+                  Download quotation (PDF)
+                </Button>
+              )}
+              <Button className="w-full" onClick={() => setResult(null)}>
+                Close
+              </Button>
             </div>
-          </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

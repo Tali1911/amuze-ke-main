@@ -2,6 +2,8 @@ import { invalidateCacheOnWrites } from './registrationCache';
 import { supabase } from '@/integrations/supabase/client';
 import { CampRegistration, CampChild } from '@/types/campRegistration';
 import { InvoiceWithItems, InvoiceItem } from './invoiceService';
+import { TeamBuildingRow, teamBuildingDocument, teamBuildingSummary } from '@/utils/teamBuilding';
+import { TeamBuildingPricing } from '@/utils/teamBuildingPricing';
 
 const fromDb = (row: any): CampRegistration => ({
   ...row,
@@ -106,6 +108,51 @@ export const quotationService = {
       updated_at: reg.updated_at || new Date().toISOString(),
       registration_id: reg.id,
       registration_type: 'camp',
+      items,
+    };
+  },
+
+  /** Team Building bookings that are still quotations: enquiries not yet paid or cancelled. */
+  async listTeamBuildingEnquiries(): Promise<TeamBuildingRow[]> {
+    const { data, error } = await (supabase as any)
+      .from('team_building_registrations')
+      .select('*')
+      .in('status', ['enquiry', 'pending'])
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return (data || []) as TeamBuildingRow[];
+  },
+
+  /** A Team Building booking in the shape the quotation PDF and email helpers already use. */
+  buildTeamBuildingInvoiceShape(row: TeamBuildingRow, pricing?: TeamBuildingPricing): InvoiceWithItems {
+    const doc = teamBuildingDocument(row, pricing);
+    const summary = teamBuildingSummary(row);
+    const created = row.created_at ? new Date(String(row.created_at)) : new Date();
+    const validUntil = new Date(created);
+    validUntil.setDate(validUntil.getDate() + 14);
+    const items: InvoiceItem[] = doc.lines.map((line) => ({ ...line, discount_percent: 0, discount_amount: 0 }));
+
+    return {
+      id: row.id || '',
+      invoice_number: summary.quoteNumber || `TBQ-${String(row.id || '').slice(0, 8).toUpperCase()}`,
+      customer_name: summary.organisation !== 'Not provided' ? summary.organisation : String(row.email || 'Team Building client'),
+      customer_email: String(row.email || ''),
+      program_name: 'Team Building',
+      amount: doc.total,
+      tax_amount: 0,
+      total_amount: doc.total,
+      subtotal: doc.total,
+      discount_percent: 0,
+      discount_amount: 0,
+      due_date: validUntil.toISOString().split('T')[0],
+      status: 'draft',
+      payment_terms: 'Quote valid for 14 days',
+      notes: `${doc.notes} This is a quotation: the date is reserved only once payment is received.`,
+      created_at: created.toISOString(),
+      updated_at: String(row.updated_at || created.toISOString()),
+      registration_id: row.id,
+      registration_type: 'team-building',
       items,
     };
   },

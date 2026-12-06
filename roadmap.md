@@ -43,3 +43,12 @@
 - [ ] Weekend Tamasha content still needed from the user: this weekend's theme, the list of themes for the year, and the rope course, archery and Tigoni painting photos.
 - [ ] Activate Weekend Tamasha bookings on the live database — the user must run supabase/migrations/20261203_add_weekend_tamasha_camp_type.sql and redeploy send-confirmation-email and rate-limit-check.
 - [ ] Verify a live Weekend Tamasha booking, payment, QR check-in and the staff editor — needs the SQL above and a staff session.
+- [x] Add existing Media Library image selection to Hero Slide and Program editors, retaining device uploads and unchanged carousel rendering.
+- [x] Verify both editors with isolated fixtures at desktop, 867×495 and phone sizes: image filtering, search, selection, cancel, save/readback and reusable device uploads pass; seven button-rule tests and live public landing-page navigation checks pass.
+- [ ] Verify Media Library selection with real saved staff content — external app staff session unavailable; no customer records or live files were changed.
+- [x] Team Building page: new content from Team Building.docx, SEO and JSON-LD (Service, area served, prices, FAQ), all editable in the Team Building editor.
+- [x] Team Building form: new fields, venue/format/programme rules, live estimate from editor rates, "Pay in full" and "Book" paths, locked dates in the picker.
+- [x] Team Building staff side: locked-dates manager in the editor, booking details/mark paid/lock/release in Program Registrations, new export columns, enquiries under Accounts → Invoices → Quotations.
+- [x] Team Building checks: 20 rule tests, check:sitemap, lint on the new files and browser flows with stubbed saves/payments pass (repository-wide lint still has older failures).
+- [ ] Activate Team Building bookings: run supabase/legacy-sql/20261207_team_building_bookings.sql on the hosted database, then deploy team-building-payment (new) and redeploy paystack-webhook and send-confirmation-email. Until then the form saves enquiries in the old shape, Pay in full falls back to Book, and dates are not locked.
+- [ ] Verify a real Team Building payment, lock, invoice, QR email and staff lock/release — needs the steps above and a staff session.

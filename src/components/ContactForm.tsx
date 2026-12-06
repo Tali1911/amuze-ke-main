@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { getContactSubject } from '@/lib/homeActivities';
 import { Mail, Phone, MapPin, Send, MessageCircle } from 'lucide-react';
 import { useToast } from "@/components/ui/use-toast";
 import { Textarea } from "@/components/ui/textarea";
@@ -6,10 +8,12 @@ const ContactForm = () => {
   const {
     toast
   } = useToast();
+  const [searchParams] = useSearchParams();
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    subject: '',
+    // Arriving from an activity's contact button names that activity up front.
+    subject: getContactSubject(searchParams.get('program')),
     message: ''
   });
   

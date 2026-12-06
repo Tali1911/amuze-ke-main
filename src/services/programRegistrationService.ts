@@ -205,22 +205,52 @@ export const schoolExperienceService = {
 };
 
 // Team Building Service
+const LEGACY_TEAM_LOCATIONS = ['karura-gate-f', 'karura-gate-a', 'tigoni', 'ngong'];
+// The booking table has not received the Team Building update yet (missing column or old allowed values).
+const isOldTeamBuildingTable = (error: any) =>
+  ['PGRST204', '42703', '23502', '23514'].includes(String(error?.code || ''));
+
+export const TB_DATE_LOCKED = 'TB_DATE_LOCKED';
+export const TB_DATE_LOCKED_MESSAGE =
+  'This date has just become unavailable at this venue. Please choose another date.';
+
 export const teamBuildingService = {
+  /**
+   * Saves a public booking as an unpaid enquiry. The id is created in the browser because anonymous
+   * visitors cannot read rows back; only the payment function or staff can make a booking paid.
+   */
   async create(data: any) {
-    const row = {
-      occasion: data.occasion,
-      adults_number: data.adultsNumber,
-      children_number: data.childrenNumber,
-      age_range: data.ageRange,
-      package: data.package,
+    const groupSize = Number(data.groupSize) || 0;
+    const children = Math.min(groupSize, Math.max(0, Number(data.childrenNumber) || 0));
+    const shared = {
+      adults_number: String(groupSize - children),
+      children_number: String(children),
       event_date: toEventDateValue(data.eventDate),
-      location: data.location,
-      ...clientVenue(data),
       decor: data.decor || false,
       catering: data.catering || false,
       email: data.email,
       phone: data.phone,
       consent_given: data.consent,
+    };
+    const row = {
+      ...(data.id ? { id: data.id } : {}),
+      ...shared,
+      organisation: data.organisation,
+      contact_person: data.contactPerson,
+      group_size: groupSize,
+      age_range: data.ageRange || null,
+      format: data.format,
+      programme: data.programme,
+      team_change_note: data.teamChangeNote,
+      location: data.location,
+      ...clientVenue(data),
+      venue: data.venueLabel || null,
+      extras: data.extras || [],
+      estimated_total: data.estimatedTotal ?? null,
+      quote_number: data.quoteNumber || null,
+      qr_code: data.qrCode || null,
+      status: 'enquiry',
+      payment_status: 'unpaid',
     };
 
     const { error } = await supabase
@@ -228,8 +258,29 @@ export const teamBuildingService = {
       .insert([row] as any);
 
     // IMPORTANT: avoid .select() for anon submissions (RLS blocks SELECT)
-    if (error) throw error;
-    return row;
+    if (!error) return { ...row, legacy: false };
+
+    if (String(error.message || '').includes(TB_DATE_LOCKED)) {
+      throw Object.assign(new Error(TB_DATE_LOCKED_MESSAGE), { code: TB_DATE_LOCKED });
+    }
+    if (!isOldTeamBuildingTable(error)) throw error;
+
+    // Until the database update is applied, keep the enquiry in the old shape so no booking is lost.
+    // The new details still reach the client and staff through the confirmation email.
+    const listed = LEGACY_TEAM_LOCATIONS.includes(data.location);
+    const legacyRow = {
+      ...shared,
+      occasion: 'corporate',
+      package: 'family-corporate',
+      age_range: data.ageRange || '18+',
+      location: listed ? data.location : 'other',
+      ...(listed ? {} : { custom_location: String(data.customLocation || data.venueLabel || 'Client venue').slice(0, 200) }),
+    };
+    const { error: legacyError } = await supabase
+      .from('team_building_registrations' as any)
+      .insert([legacyRow] as any);
+    if (legacyError) throw legacyError;
+    return { ...row, legacy: true };
   },
 
   async getAll(filters?: { status?: string }) {

@@ -18,8 +18,11 @@
     "test:family-credit": "bun test scripts/tests/family-credit.test.ts",
     "test:budget-usage": "bun test scripts/tests/budget-usage.test.ts",
     "test:event-bookings": "bun test scripts/tests/event-booking-details.test.ts",
+    "test:home-activities": "bun test scripts/tests/home-activities.test.ts",
     "sync:packing-email": "bun scripts/sync-packing-email.ts",
     "test:packing-email": "bun test scripts/tests/packing-email.test.ts scripts/tests/packing-email-deployment.test.ts",
+    "sync:team-building": "bun scripts/sync-team-building-pricing.ts",
+    "test:team-building": "bun test scripts/tests/team-building.test.ts",
     "test:program-dates": "bun test scripts/tests/program-dates.test.ts",
     "check:sitemap": "bunx tsx scripts/check-sitemap.ts",
     "preview": "vite preview"

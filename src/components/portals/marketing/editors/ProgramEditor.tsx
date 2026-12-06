@@ -8,7 +8,8 @@ import { Switch } from '@/components/ui/switch';
 import { toast } from '@/hooks/use-toast';
 import { cmsService } from '@/services/cmsService';
 import { supabase } from '@/integrations/supabase/client';
-import { Upload, Eye, EyeOff } from 'lucide-react';
+import { Upload, Eye, EyeOff, FolderOpen } from 'lucide-react';
+import MediaLibrary from '../MediaLibrary';
 import { auditLogService } from '@/services/auditLogService';
 
 interface Program {
@@ -46,6 +47,7 @@ export const ProgramEditor: React.FC<ProgramEditorProps> = ({ isOpen, onClose, p
   const [highlightInput, setHighlightInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [showLibrary, setShowLibrary] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -89,19 +91,19 @@ export const ProgramEditor: React.FC<ProgramEditorProps> = ({ isOpen, onClose, p
     try {
       const fileExt = file.name.split('.').pop();
       const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-      const filePath = `program-images/${fileName}`;
+      const filePath = `images/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
-        .from('content-images')
+        .from('page-media')
         .upload(filePath, file);
 
       if (uploadError) throw uploadError;
 
       const { data: { publicUrl } } = supabase.storage
-        .from('content-images')
+        .from('page-media')
         .getPublicUrl(filePath);
 
-      setFormData({ ...formData, imageUrl: publicUrl });
+      setFormData(current => ({ ...current, imageUrl: publicUrl }));
       
       toast({
         title: 'Image uploaded successfully',
@@ -188,6 +190,7 @@ export const ProgramEditor: React.FC<ProgramEditorProps> = ({ isOpen, onClose, p
   };
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -238,6 +241,16 @@ export const ProgramEditor: React.FC<ProgramEditorProps> = ({ isOpen, onClose, p
             >
               <Upload className="h-4 w-4 mr-2" />
               {isUploading ? 'Uploading...' : 'Upload from Device'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowLibrary(true)}
+              disabled={isUploading}
+              className="w-full mt-2"
+            >
+              <FolderOpen className="h-4 w-4 mr-2" />
+              Choose from Media Library
             </Button>
             <p className="text-xs text-muted-foreground mt-1">
               Upload JPG, PNG, GIF, or WebP (max 5MB). HEIC not supported.
@@ -337,5 +350,15 @@ export const ProgramEditor: React.FC<ProgramEditorProps> = ({ isOpen, onClose, p
         </form>
       </DialogContent>
     </Dialog>
+    <MediaLibrary
+      isOpen={isOpen && showLibrary}
+      onClose={() => setShowLibrary(false)}
+      filterType="image"
+      onSelect={(url) => {
+        setFormData(current => ({ ...current, imageUrl: url }));
+        setShowLibrary(false);
+      }}
+    />
+    </>
   );
 };

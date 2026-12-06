@@ -422,6 +422,88 @@ const handler = async (req: Request): Promise<Response> => {
     // Initialize Supabase client
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
+    // Team Building: read the saved booking, so the payment state, QR code and details in the
+    // email come from the database and never from what the browser sent. Before the booking table
+    // has the new columns (or when no booking is found) the escaped request details are used and
+    // the email is always an unpaid quotation.
+    let tbView: any = null;
+    if (programType === "team-building") {
+      const d: any = registrationDetails || {};
+      const regId = String(d.registrationId || "");
+      let row: any = null;
+      if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(regId)) {
+        const { data } = await supabase.from("team_building_registrations").select("*").eq("id", regId).maybeSingle();
+        row = data || null;
+      }
+      const formats: Record<string, string> = { "2-3-hours": "2–3 hours", "half-day": "Half day", "full-day": "Full day", overnight: "Overnight (1 or 2 nights)" };
+      const programmes: Record<string, string> = { nyati: "Nyati · Buffalo", tembo: "Tembo · Elephant", chui: "Chui · Leopard", simba: "Simba · Lion", nyegere: "Nyegere · Honey Badger", twiga: "Twiga · Giraffe", pundamilia: "Pundamilia · Zebra" };
+      const extraLabels: Record<string, string> = { archery: "Archery", "add-on-activities": "Add-on activities", speaker: "Themed talk or speaker session", "conference-room": "Conference room and seating", "sound-system": "Sound and technical", transport: "Transport", accommodation: "Accommodation and night cover" };
+      const hasNewColumns = !!row && row.format != null;
+      const src = hasNewColumns
+        ? { organisation: row.organisation, contactPerson: row.contact_person, groupSize: row.group_size, format: row.format, programme: row.programme, venue: row.location === "other" ? row.custom_location : row.venue || row.location, eventDate: row.event_date, extras: row.extras, decor: row.decor, catering: row.catering, teamChange: row.team_change_note, estimate: row.estimated_total, quoteNumber: row.quote_number }
+        : { organisation: d.organisation, contactPerson: d.contactPerson, groupSize: d.groupSize ?? d.expectedPeople, format: d.format, programme: d.programme, venue: d.clientVenue || d.location, eventDate: d.eventDate, extras: d.extras, decor: d.decor, catering: d.catering, teamChange: d.teamChangeNote, estimate: d.estimatedTotal, quoteNumber: d.quoteNumber };
+      const extras = (Array.isArray(src.extras) ? src.extras : []).filter((e: unknown) => typeof e === "string").slice(0, 12);
+      const estimate = src.estimate == null || src.estimate === "" || !Number.isFinite(Number(src.estimate)) ? null : Number(src.estimate);
+      const quoted = [
+        src.format === "overnight" ? "Overnight programme (venue and tier)" : "",
+        estimate === null && src.format !== "overnight" ? "Venue rate" : "",
+        ...extras.map((e: string) => extraLabels[e] || e),
+        src.decor === true ? "Décor and branding" : "",
+        src.catering === true ? "Meals and catering" : "",
+      ].filter(Boolean);
+      const clip = (v: unknown, max = 200) => escapeHtml(String(v ?? "").trim().slice(0, max));
+      const paid = hasNewColumns && row.payment_status === "paid";
+      tbView = {
+        paid,
+        conflict: hasNewColumns && row.date_conflict === true,
+        qrCode: paid && typeof row.qr_code === "string" ? row.qr_code : "",
+        quoteNumber: clip(src.quoteNumber, 40),
+        contactPerson: clip(src.contactPerson, 100),
+        estimate,
+        quoted: quoted.map((q) => clip(q, 80)),
+        reference: paid ? clip(row.paystack_reference, 100) : "",
+        invoiceNumber: paid ? clip(d.invoiceNumber, 40) : "",
+        rows: [
+          ["Organisation", clip(src.organisation)],
+          ["Contact person", clip(src.contactPerson, 100)],
+          ["Programme", clip(programmes[String(src.programme)] || src.programme, 80)],
+          ["Format", clip(formats[String(src.format)] || src.format, 40)],
+          ["Venue", clip(src.venue)],
+          ["Event date", clip(String(src.eventDate ?? "").slice(0, 10), 40)],
+          ["Group size", clip(src.groupSize, 10)],
+          ["What has changed in the team", clip(src.teamChange, 1000)],
+        ].filter(([, value]) => value),
+      };
+      if (tbView.contactPerson && registrationDetails) registrationDetails.parentName = tbView.contactPerson;
+    }
+    const tbBookingHtml = tbView
+      ? `
+          <div style="margin: 20px 0;">
+            <h3 style="color: #2d5016;">Your team building booking</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+              ${tbView.rows.map(([label, value]: string[]) => `<tr><td style="padding: 6px 0; border-bottom: 1px solid #eee; width: 40%;"><strong>${label}:</strong></td><td style="padding: 6px 0; border-bottom: 1px solid #eee;">${value}</td></tr>`).join("")}
+            </table>
+          </div>
+          ${
+            tbView.paid
+              ? `<div style="background-color: #e8f5e9; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2d5016;">
+                  <h3 style="margin-top: 0; color: #2d5016;">Paid in full</h3>
+                  ${tbView.estimate !== null ? `<p style="margin: 5px 0;"><strong>Amount:</strong> KES ${tbView.estimate.toLocaleString()}</p>` : ""}
+                  ${tbView.reference ? `<p style="margin: 5px 0;"><strong>Payment reference:</strong> ${tbView.reference}</p>` : ""}
+                  ${tbView.invoiceNumber ? `<p style="margin: 5px 0;"><strong>Invoice:</strong> ${tbView.invoiceNumber}</p>` : ""}
+                  ${tbView.quoteNumber ? `<p style="margin: 5px 0;"><strong>Booking number:</strong> ${tbView.quoteNumber}</p>` : ""}
+                  ${tbView.conflict ? "" : `<p style="margin: 10px 0 0 0;">Your date is now reserved at this venue.</p>`}
+                </div>
+                ${tbView.conflict ? `<div style="background-color: #fee2e2; padding: 15px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><strong>Your date needs attention.</strong> Another group secured this date at this venue moments before your payment. Our team will contact you to choose another date or refund you in full.</div>` : ""}`
+              : `<div style="background-color: #e8f5e9; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2d5016;">
+                  <h3 style="margin-top: 0; color: #2d5016;">Quotation${tbView.quoteNumber ? ` ${tbView.quoteNumber}` : ""}</h3>
+                  ${tbView.estimate !== null ? `<p style="margin: 5px 0;"><strong>Estimate (group size × venue rate, plus any event fee):</strong> KES ${tbView.estimate.toLocaleString()}</p>` : ""}
+                  ${tbView.quoted.length ? `<p style="margin: 5px 0;"><strong>To be quoted by our team:</strong> ${tbView.quoted.join(", ")}</p>` : ""}
+                  <p style="margin: 10px 0 0 0;">Final pricing depends on group size, venue and activities. This is not yet a confirmed booking and the date is not reserved until payment. We will send a designed proposal within 5 working days.</p>
+                </div>`
+          }`
+      : "";
+
     // Check if email is suppressed
     const { data: suppression, error: suppressionError } = await supabase
       .from("email_suppressions")
@@ -566,6 +648,7 @@ const handler = async (req: Request): Promise<Response> => {
             </ul>
           </div>
         `;
+        if (tbView) programDetails = tbBookingHtml;
         break;
       case "parties":
         programDetails = `
@@ -714,9 +797,11 @@ const handler = async (req: Request): Promise<Response> => {
     try {
       const regId = registrationDetails?.registrationId;
       const regNum = registrationDetails?.registrationNumber;
-      if (regId || regNum) {
-        let regRow: any = null;
-        if (regId) {
+      // Team Building sends a QR code only once the booking is paid, using the booking's own code.
+      const tbQr = tbView ? (tbView.qrCode ? { qr_code_data: tbView.qrCode, registration_number: tbView.quoteNumber } : false) : null;
+      if (tbQr !== false && (regId || regNum)) {
+        let regRow: any = tbQr;
+        if (!regRow && regId) {
           const { data } = await supabase
             .from("camp_registrations")
             .select("qr_code_data, registration_number")
@@ -785,11 +870,11 @@ const handler = async (req: Request): Promise<Response> => {
           </div>
           
           <div style="background-color: white; padding: 30px; border: 1px solid #ddd; border-top: none; border-radius: 0 0 8px 8px;">
-            <h2 style="color: #2d5016; margin-top: 0;">Registration Confirmed! 🎉</h2>
+            <h2 style="color: #2d5016; margin-top: 0;">${tbView ? (tbView.paid ? "Booking Confirmed! 🎉" : "We've received your booking request") : "Registration Confirmed! 🎉"}</h2>
             
             <p style="font-size: 16px;">Dear <strong>${parentName}</strong>,</p>
             
-            <p>Thank you for registering for <strong>${programTitle}</strong>. We're excited to have you join us for an unforgettable outdoor experience!</p>
+            <p>${tbView && !tbView.paid ? `Thank you for your team building enquiry. Your quotation is below.` : `Thank you for registering for <strong>${programTitle}</strong>. We're excited to have you join us for an unforgettable outdoor experience!`}</p>
             
             ${childrenSection}
             
@@ -803,7 +888,7 @@ const handler = async (req: Request): Promise<Response> => {
             <div style="background-color: #fff3cd; padding: 15px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #ffc107;">
               <h3 style="margin-top: 0; color: #856404;">What's Next?</h3>
               <ol style="padding-left: 20px; margin-bottom: 0;">
-                <li>Arrive 15 minutes before the scheduled start time</li>
+                <li>${tbView && !tbView.paid ? "Our team will be in touch with a designed proposal within 5 working days" : "Arrive 15 minutes before the scheduled start time"}</li>
               </ol>
             </div>
             
@@ -837,14 +922,19 @@ const handler = async (req: Request): Promise<Response> => {
     console.log("📤 Sending email via Resend...");
     console.log("📧 From:", senderEmail);
     console.log("📧 To:", email);
-    console.log("📧 Subject:", `Registration Confirmed - ${programTitle}`);
+    const emailSubject = tbView
+      ? tbView.paid
+        ? "Booking Confirmed - Team Building"
+        : `Your Team Building Quotation${tbView.quoteNumber ? ` ${tbView.quoteNumber}` : ""} - Amuse Kenya`
+      : `Registration Confirmed - ${programTitle}`;
+    console.log("📧 Subject:", emailSubject);
 
     let emailResponse;
     try {
       emailResponse = await resend.emails.send({
         from: senderEmail,
         to: [email],
-        subject: `Registration Confirmed - ${programTitle}`,
+        subject: emailSubject,
         html: emailHtml,
         ...(qrAttachments.length > 0 ? { attachments: qrAttachments } : {}),
       });
@@ -873,7 +963,7 @@ const handler = async (req: Request): Promise<Response> => {
         message_id: messageId,
         recipient_type: "registration",
         email_type: "confirmation",
-        subject: `Registration Confirmed - ${programTitle}`,
+        subject: emailSubject,
         status: "sent",
         postmark_data: { provider: "resend", message_id: messageId },
         sent_at: new Date().toISOString(),
@@ -1104,6 +1194,8 @@ const handler = async (req: Request): Promise<Response> => {
                 : ""
             }
             
+            ${tbBookingHtml}
+
             ${
               invoiceDetails && invoiceDetails.totalAmount
                 ? `

@@ -226,14 +226,14 @@ export const InventoryManagement: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 max-w-full space-y-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-2xl font-bold">Inventory</h2>
           <p className="text-muted-foreground">Check stock in and out at each location — every movement is on record.</p>
         </div>
-        <div className="flex items-end gap-2">
-          <div className="w-56">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="w-full min-w-0 sm:w-56">
             <Pick label="Location" value={location} onChange={setLocation} placeholder="All locations"
               options={[{ value: ALL, label: 'All locations' }, ...locationOptions]} />
           </div>
@@ -241,48 +241,48 @@ export const InventoryManagement: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
         {[
           { label: 'Stock value', value: kes(stats.value) },
           { label: 'Low or out', value: String(stats.lowOrOut), warn: stats.lowOrOut > 0 },
           { label: 'Items tracked', value: String(stats.count) },
           { label: 'Lost / damaged this month', value: kes(stats.losses) },
         ].map(s => (
-          <Card key={s.label}>
-            <CardContent className="pt-6">
+          <Card key={s.label} className="min-w-0">
+            <CardContent className="p-3 sm:p-6">
               <p className="text-sm text-muted-foreground">{s.label}</p>
-              <p className={`text-2xl font-bold ${s.warn ? 'text-destructive' : ''}`}>{s.value}</p>
+              <p className={`break-words text-lg font-bold sm:text-2xl ${s.warn ? 'text-destructive' : ''}`}>{s.value}</p>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-normal [&>button]:py-2 [&>button>svg]:shrink-0 sm:flex sm:flex-wrap">
         <Button onClick={() => openMove('in')}><Plus className="h-4 w-4 mr-2" />Check in</Button>
         <Button variant="secondary" onClick={() => openMove('out')}><Minus className="h-4 w-4 mr-2" />Check out</Button>
         <Button variant="outline" onClick={() => openTransfer()}><ArrowLeftRight className="h-4 w-4 mr-2" />Transfer</Button>
         <Button variant="outline" onClick={() => openMove('adjust')}><ClipboardCheck className="h-4 w-4 mr-2" />Stock take</Button>
         <Button variant="outline" onClick={() => setItemForm({ ...emptyItem })}><Package className="h-4 w-4 mr-2" />New item</Button>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-normal [&>button]:py-2 [&>button>svg]:shrink-0 sm:flex sm:flex-wrap">
         <Button variant="outline" onClick={() => setBulkOpen(true)}><ListChecks className="h-4 w-4 mr-2" />Bulk count</Button>
         <Button variant="outline" onClick={() => setImportOpen(true)}><Upload className="h-4 w-4 mr-2" />Import spreadsheet</Button>
         <Button variant="outline" onClick={downloadSheet}><Download className="h-4 w-4 mr-2" />Download stock sheet</Button>
         <Button variant="outline" onClick={downloadReport} disabled={isFetching || reportBusy || shownItems.length === 0}><Download className="h-4 w-4 mr-2" />{reportBusy ? 'Preparing report…' : 'Download report (PDF)'}</Button>
       </div>
 
-      <Tabs defaultValue="stock">
+      <Tabs defaultValue="stock" className="min-w-0 max-w-full">
         <TabsList>
           <TabsTrigger value="stock">Stock</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="stock">
-          <Card>
-            <CardHeader>
+        <TabsContent value="stock" className="min-w-0 max-w-full">
+          <Card className="min-w-0 max-w-full">
+            <CardHeader className="p-3 sm:p-6">
               <CardTitle className="text-lg">{locationId ? `Stock at ${locationById.get(locationId)?.name ?? ''}` : 'Stock at all locations'}</CardTitle>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <div className="relative flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input aria-label="Search items" placeholder="Search items…" className="pl-9" value={search} onChange={e => setSearch(e.target.value)} />
                 </div>
@@ -307,14 +307,13 @@ export const InventoryManagement: React.FC = () => {
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="min-w-0 p-3 pt-0 sm:p-6 sm:pt-0">
               {shownItems.length === 0 ? (
                 <p className="py-8 text-center text-muted-foreground">
                   {items.length === 0 ? 'No items yet. Add your first item with "New item".' : 'No items match your search.'}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
+                  <Table className="min-w-[1350px]" containerClassName="max-w-full overscroll-x-contain" containerProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Inventory stock table' }}>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Item</TableHead>
@@ -376,15 +375,14 @@ export const InventoryManagement: React.FC = () => {
                       })}
                     </TableBody>
                   </Table>
-                </div>
               )}
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="history">
-          <Card>
-            <CardHeader>
+        <TabsContent value="history" className="min-w-0 max-w-full">
+          <Card className="min-w-0 max-w-full">
+            <CardHeader className="p-3 sm:p-6">
               <CardTitle className="text-lg">Movement history</CardTitle>
               <div className="sm:w-56">
                 <Select value={historyKind} onValueChange={setHistoryKind}>
@@ -400,12 +398,11 @@ export const InventoryManagement: React.FC = () => {
                 </Select>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="min-w-0 p-3 pt-0 sm:p-6 sm:pt-0">
               {shownHistory.length === 0 ? (
                 <p className="py-8 text-center text-muted-foreground">No movements to show yet.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
+                  <Table className="min-w-[1000px]" containerClassName="max-w-full overscroll-x-contain" containerProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Inventory movement history table' }}>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Date</TableHead>
@@ -441,7 +438,6 @@ export const InventoryManagement: React.FC = () => {
                       })}
                     </TableBody>
                   </Table>
-                </div>
               )}
               {(data?.history.length ?? 0) >= INVENTORY_HISTORY_LIMIT && (
                 <p className="mt-3 text-xs text-muted-foreground">Showing the latest {INVENTORY_HISTORY_LIMIT} movements.</p>

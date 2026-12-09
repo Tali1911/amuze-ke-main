@@ -67,3 +67,4 @@
 
 - [x] Fit all remaining Inventory stock windows to the viewport with scrollable fields and visible actions; 21 browser checks pass at 1046×557, 880×495 and 390×844.
 - [x] Add a downloadable PDF inventory report with filtered stock, condition counts, values and location breakdowns; 33 tests pass and browser downloads verified at desktop/mobile with fixture stock.
+- [x] Fit Inventory controls and Stock/History tables to phones; fixture checks at 393×557, 320×640 and desktop verify vertical page scrolling, contained horizontal table scrolling, filters, actions and PDF downloads; 33 regression tests pass. Live staff view remains unverified because an external app session is unavailable.

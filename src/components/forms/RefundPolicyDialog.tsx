@@ -10,7 +10,22 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
-export const RefundPolicyDialog = () => {
+interface RefundPolicyDialogProps {
+  /** "parties" shows the birthday party cancellation terms instead of the general policy. */
+  variant?: "general" | "parties";
+  terms?: string[];
+}
+
+const PARTY_REFUND_TERMS = [
+  "Full refund when you cancel 7 or more days before the party.",
+  "50% refund when you cancel within 7 days of the party.",
+  "No refund within 48 hours of the party, or for no-shows.",
+  "Park fees are non-refundable.",
+  "In severe weather we reschedule the party.",
+];
+
+export const RefundPolicyDialog = ({ variant = "general", terms }: RefundPolicyDialogProps = {}) => {
+  const partyTerms = (terms || []).filter((t) => t && t.trim()).length ? (terms as string[]).filter((t) => t && t.trim()) : PARTY_REFUND_TERMS;
   const [open, setOpen] = useState(false);
 
   return (
@@ -34,6 +49,17 @@ export const RefundPolicyDialog = () => {
           </DialogHeader>
           <ScrollArea className="h-[65vh] pr-4">
             <div className="space-y-6 text-sm">
+              {variant === "parties" ? (
+                <section>
+                  <h3 className="font-semibold text-base mb-2">Birthday party cancellations</h3>
+                  <ul className="list-disc pl-5 space-y-2 leading-relaxed">
+                    {partyTerms.map((term, index) => (
+                      <li key={index}>{term}</li>
+                    ))}
+                  </ul>
+                </section>
+              ) : (
+                <>
               <section>
                 <h3 className="font-semibold text-base mb-2">1. Scope and Applicability</h3>
                 <p className="leading-relaxed mb-2">
@@ -118,6 +144,8 @@ export const RefundPolicyDialog = () => {
                   Provides flexibility for exceptional circumstances via <span className="italic">force majeure</span> provisions.
                 </p>
               </section>
+                </>
+              )}
 
               <div className="border-t pt-4 mt-4">
                 <p className="leading-relaxed">

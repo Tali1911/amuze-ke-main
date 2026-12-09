@@ -42,6 +42,7 @@ import {
   TAMASHA_CAMP_TYPE, TAMASHA_LOCATIONS, TAMASHA_PROGRAM_NAME, TamashaOption, buildTamashaChildBooking,
   isTamashaOptionBookable, tamashaAvailableDates, tamashaDayTotal, tamashaLocationLabel, tamashaOptionName,
   tamashaOptionsForLocation, toggleTamashaOption, validateTamashaDay,
+  pruneTamashaAdults, tamashaAdultPrice, tamashaOptionAllowsAdult,
 } from '@/utils/weekendTamasha';
 
 const dayLabel = (date: string) => format(parseLocalDate(date), 'EEEE, MMM d');
@@ -52,6 +53,7 @@ const buildSchema = (options: TamashaOption[]) => {
     childAge: z.string({ required_error: 'Please select child age' }).min(1, 'Please select child age'),
     selectedDates: z.array(z.string()).min(1, 'Select at least one date'),
     activities: z.record(z.array(z.string())).default({}),
+    adults: z.record(z.array(z.string())).default({}),
     nannyRequired: z.boolean().default(false),
   });
 
@@ -69,7 +71,7 @@ const buildSchema = (options: TamashaOption[]) => {
   }).superRefine((data, context) => {
     data.children.forEach((child, index) => {
       for (const date of child.selectedDates) {
-        const problem = validateTamashaDay(child.activities?.[date] || [], options, data.location);
+        const problem = validateTamashaDay(child.activities?.[date] || [], options, data.location, child.adults?.[date] || []);
         if (problem) {
           context.addIssue({ code: z.ZodIssueCode.custom, path: ['children', index, 'activities'], message: `${dayLabel(date)}: ${problem}` });
           return;
@@ -81,7 +83,7 @@ const buildSchema = (options: TamashaOption[]) => {
 
 type WeekendTamashaFormData = z.infer<ReturnType<typeof buildSchema>>;
 
-const emptyChild = () => ({ childName: '', childAge: '', selectedDates: [] as string[], activities: {} as Record<string, string[]>, nannyRequired: false });
+const emptyChild = () => ({ childName: '', childAge: '', selectedDates: [] as string[], activities: {} as Record<string, string[]>, adults: {} as Record<string, string[]>, nannyRequired: false });
 
 interface WeekendTamashaProgramProps {
   config: WeekendTamashaConfig;
@@ -173,21 +175,31 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
     dates.forEach((date) => { next[date] = current[date] ?? defaultDayChoice(); });
     setValue(`children.${childIndex}.selectedDates`, dates, { shouldDirty: true });
     setValue(`children.${childIndex}.activities`, next, { shouldDirty: true });
+    const adults = getValues(`children.${childIndex}.adults`) || {};
+    setValue(`children.${childIndex}.adults`, Object.fromEntries(dates.filter((date) => adults[date]).map((date) => [date, adults[date]])), { shouldDirty: true });
   }, [getValues, setValue, defaultDayChoice]);
 
   const handleOptionToggle = useCallback((childIndex: number, date: string, optionId: string) => {
     const current = getValues(`children.${childIndex}.activities`) || {};
-    setValue(`children.${childIndex}.activities`, {
-      ...current,
-      [date]: toggleTamashaOption(current[date] || [], optionId, options),
-    }, { shouldDirty: true, shouldValidate: !!errors.children });
+    const chosen = toggleTamashaOption(current[date] || [], optionId, options);
+    // An adult can only join what the child is doing, so removed activities drop their adult.
+    const adults = getValues(`children.${childIndex}.adults`) || {};
+    setValue(`children.${childIndex}.adults`, { ...adults, [date]: pruneTamashaAdults(adults[date], chosen, options) }, { shouldDirty: true });
+    setValue(`children.${childIndex}.activities`, { ...current, [date]: chosen }, { shouldDirty: true, shouldValidate: !!errors.children });
   }, [getValues, setValue, options, errors.children]);
+
+  const handleAdultToggle = useCallback((childIndex: number, date: string, optionId: string, joining: boolean) => {
+    const adults = getValues(`children.${childIndex}.adults`) || {};
+    const current = (adults[date] || []).filter((id) => id !== optionId);
+    setValue(`children.${childIndex}.adults`, { ...adults, [date]: joining ? [...current, optionId] : current }, { shouldDirty: true, shouldValidate: !!errors.children });
+  }, [getValues, setValue, errors.children]);
 
   const handleLocationChange = (location: string) => {
     setValue('location', location, { shouldDirty: true, shouldValidate: true });
     getValues('children').forEach((_, index) => {
       setValue(`children.${index}.selectedDates`, [], { shouldDirty: true });
       setValue(`children.${index}.activities`, {}, { shouldDirty: true });
+      setValue(`children.${index}.adults`, {}, { shouldDirty: true });
     });
   };
 
@@ -197,7 +209,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
   const getChildPrice = (childIndex: number) => {
     const child = watchChildren[childIndex];
-    return (child?.selectedDates || []).reduce((sum, date) => sum + tamashaDayTotal(child?.activities?.[date] || [], options), 0);
+    return (child?.selectedDates || []).reduce((sum, date) => sum + tamashaDayTotal(child?.activities?.[date] || [], options, child?.adults?.[date] || []), 0);
   };
   // Not memoised: react-hook-form mutates nested arrays in place.
   const totalAmount = watchChildren.reduce((total, _, index) => total + getChildPrice(index), 0);
@@ -219,6 +231,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
     try {
       const bookings = data.children.map((child) => buildTamashaChildBooking(
         Object.fromEntries(child.selectedDates.map((date) => [date, child.activities?.[date] || []])), options,
+        Object.fromEntries(child.selectedDates.map((date) => [date, child.adults?.[date] || []])),
       ));
       const bookingTotal = bookings.reduce((sum, booking) => sum + booking.price, 0);
       const children = data.children.map((child, index) => ({
@@ -700,22 +713,24 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                       {childDates.length > 0 && (
                         <div className="space-y-3" data-field={`children.${index}.activities`}>
                           <Label className="text-sm font-medium">What would {child?.childName?.trim() || 'this child'} like to do?</Label>
-                          <p className="text-xs text-muted-foreground">For each day, choose the 3-hour Tamasha or one or more single stations.</p>
+                          <p className="text-xs text-muted-foreground">For each day, choose the 3-hour Tamasha or one or more single stations. An adult can join on archery, painting and trampoline.</p>
                           {childDates.map((date) => {
                             const chosen = child?.activities?.[date] || [];
+                            const adultChosen = child?.adults?.[date] || [];
                             return (
                               <div key={date} className="rounded-lg border border-border p-3 space-y-2" role="group" aria-label={`Activities for ${dayLabel(date)}`}>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <span className="text-sm font-semibold">{dayLabel(date)}</span>
-                                  <Badge variant="secondary">{config.currency} {tamashaDayTotal(chosen, options).toLocaleString()}</Badge>
+                                  <Badge variant="secondary">{config.currency} {tamashaDayTotal(chosen, options, adultChosen).toLocaleString()}</Badge>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   {locationOptions.map((option) => {
                                     const bookable = isTamashaOptionBookable(option);
                                     const isSelected = chosen.includes(option.id);
+                                    const adultId = `adult-${index}-${date}-${option.id}`;
                                     return (
+                                      <div key={option.id} className="space-y-1.5">
                                       <Button
-                                        key={option.id}
                                         type="button"
                                         variant="outline"
                                         role="checkbox"
@@ -730,6 +745,20 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                                         </span>
                                         <span className="text-xs font-semibold text-primary whitespace-nowrap">{priceText(option)}</span>
                                       </Button>
+                                      {isSelected && bookable && tamashaOptionAllowsAdult(option) && (
+                                        <div className="flex items-center justify-between gap-2 pl-3 pr-2.5">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <Checkbox
+                                              id={adultId}
+                                              checked={adultChosen.includes(option.id)}
+                                              onCheckedChange={(value) => handleAdultToggle(index, date, option.id, value === true)}
+                                            />
+                                            <Label htmlFor={adultId} className="text-xs font-normal">{config.buttons.adultJoining}</Label>
+                                          </div>
+                                          <span className="text-xs font-semibold text-primary whitespace-nowrap">+ {config.currency} {tamashaAdultPrice(option).toLocaleString()}</span>
+                                        </div>
+                                      )}
+                                      </div>
                                     );
                                   })}
                                 </div>

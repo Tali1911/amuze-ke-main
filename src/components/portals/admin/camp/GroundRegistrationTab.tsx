@@ -39,6 +39,7 @@ const childSchema = z.object({
   ageRange: z.string().min(1, 'Age range is required'),
   specialNeeds: z.string().max(500, 'Description too long').optional(),
   sessionSlot: z.enum(['morning', 'afternoon']).default('morning'),
+  adultJoining: z.boolean().optional(),
   selectedSessions: z.array(z.string()).min(0), // Can be empty for multi-day (per-date sessions stored separately)
   price: z.number().min(0)
 });
@@ -173,6 +174,9 @@ export const GroundRegistrationTab: React.FC = () => {
     if (!child) return 0;
 
     const sessions = getSessionsForLocation();
+    // Weekend Tamasha: an adult joining adds the adult price on archery, painting and trampoline days only.
+    const adultExtra = (sessionValue?: string) => campType === TAMASHA_CAMP_TYPE && child.adultJoining
+      ? (sessions.find(s => s.value === sessionValue) as { adultPrice?: number } | undefined)?.adultPrice || 0 : 0;
 
     if (registrationMode === 'book_future' && bookingDates.length > 1) {
       // Per-date pricing: sum the price for each date's chosen session
@@ -182,7 +186,7 @@ export const GroundRegistrationTab: React.FC = () => {
         const dateStr = format(date, 'yyyy-MM-dd');
         const sessionType = childDateSessions[dateStr] || (sessions[0]?.value || 'full');
         const price = sessions.find(s => s.value === sessionType)?.price || 0;
-        total += price;
+        total += price + adultExtra(sessionType);
       }
       return total;
     }
@@ -196,7 +200,17 @@ export const GroundRegistrationTab: React.FC = () => {
     const firstValid = validSelections[0] ?? sessions[0]?.value;
     const sessionPrice = sessions.find(session => session.value === firstValid)?.price || 0;
 
-    return sessionPrice;
+    return sessionPrice + adultExtra(firstValid);
+  };
+
+  /** True when any activity chosen for this Tamasha child is one an adult may join. */
+  const childCanAddAdult = (childIndex: number) => {
+    if (campType !== TAMASHA_CAMP_TYPE) return false;
+    const sessions = getSessionsForLocation() as Array<{ value: string; adultPrice?: number }>;
+    const chosen = registrationMode === 'book_future' && bookingDates.length > 1
+      ? bookingDates.map(date => perDateSessions[childIndex]?.[format(date, 'yyyy-MM-dd')] || sessions[0]?.value)
+      : [children[childIndex]?.selectedSessions?.find(s => sessions.some(session => session.value === s)) ?? sessions[0]?.value];
+    return chosen.some(value => (sessions.find(session => session.value === value)?.adultPrice || 0) > 0);
   };
 
   const calculateTotalAmount = () => {
@@ -391,6 +405,8 @@ export const GroundRegistrationTab: React.FC = () => {
             ...(data.campType === TAMASHA_CAMP_TYPE ? buildTamashaChildBooking(
               Object.fromEntries(actualDates.map(date => [date, [String((sessionData as Record<string, string>)[date])]])),
               tamashaConfig.options,
+              child.adultJoining
+                ? Object.fromEntries(actualDates.map(date => [date, [String((sessionData as Record<string, string>)[date])]])) : {},
             ) : {}),
           };
         }),
@@ -852,6 +868,21 @@ export const GroundRegistrationTab: React.FC = () => {
                         {errors.children?.[index]?.selectedSessions && (
                           <p className="text-sm text-destructive mt-1">{errors.children[index]?.selectedSessions?.message}</p>
                         )}
+                      </div>
+                    )}
+                    {childCanAddAdult(index) && (
+                      <div className="md:col-span-2 flex items-center gap-2">
+                        <Checkbox
+                          id={`ground-adult-${index}`}
+                          checked={!!children[index]?.adultJoining}
+                          onCheckedChange={(checked) => {
+                            setValue(`children.${index}.adultJoining`, checked === true);
+                            updateChildPrice(index);
+                          }}
+                        />
+                        <Label htmlFor={`ground-adult-${index}`} className="font-normal">
+                          Adult joining (archery, painting and trampoline only; adult price added per activity)
+                        </Label>
                       </div>
                     )}
                     <div className="md:col-span-2 bg-muted p-3 rounded">

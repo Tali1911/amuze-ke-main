@@ -1,5 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { cmsService } from "@/services/cmsService";
+import { DEFAULT_PARTIES_PRICING, PartiesPricing, normalizePartiesPricing } from "@/utils/partiesPricing";
+
+/** Bump when the page's wording is replaced, so text saved for an older profile is not shown under the new one. */
+export const PARTIES_CONTENT_VERSION = "2026-parties-rate-card";
 
 export interface PartyOption {
   id: string;
@@ -12,36 +16,54 @@ export interface PartyOption {
   note?: string;
 }
 
-export interface AddOn {
-  icon: string;
+export interface PartyQuestion {
+  question: string;
+  answer: string;
+}
+
+export interface PartyAgeBandText {
+  title: string;
   text: string;
 }
 
+export interface PartiesContent {
+  heading: string;
+  tagline: string;
+  /** Shown under the heading and used for search engines. */
+  quickAnswer: string;
+  imageAlt: string;
+  quickFacts: PartyQuestion[];
+  ageBands: PartyAgeBandText[];
+  packagesNote: string;
+  included: string[];
+  /** Hidden on the page while empty. */
+  parentsBring: string[];
+  extrasNote: string;
+  hostIntro: string;
+  hostRules: string[];
+  howToBook: string[];
+  paymentNote: string;
+  cancellation: string[];
+  faqs: PartyQuestion[];
+}
+
 export interface PartiesPageConfig {
-  title: string;
-  subtitle: string;
-  description: string;
+  contentVersion: string;
   featuredMediaUrl: string;
   mediaType: "photo" | "video";
   videoThumbnail?: string;
+  content: PartiesContent;
   partyOptions: PartyOption[];
-  details: {
-    partyTypes: string;
-    groupSize: string;
-    duration: string;
-    location: string;
-  };
-  whatsIncluded: string[];
-  addOns: AddOn[];
+  pricing: PartiesPricing;
   formConfig: {
     formTitle: string;
     ctaText: string;
-    fields: Record<string, { label: string; placeholder?: string; helpText?: string }>;
     buttons: Record<string, string>;
     messages: Record<string, string>;
   };
   metaTitle: string;
   metaDescription: string;
+  keywords: string;
 }
 
 const defaultPartyOptions: PartyOption[] = [
@@ -49,120 +71,162 @@ const defaultPartyOptions: PartyOption[] = [
     id: "karura-forest",
     title: "Come to Karura Forest",
     icon: "TreePine",
-    shortDescription: "Bring your child to Karura, where most of our outdoor adventures happens!",
+    shortDescription: "A facilitator-led party in Karura Forest (Gate F, Sigiria), with park entry included.",
     fullDescription:
-      "Bring your child to Karura, where most of our outdoor adventures happens! Here, your child and their friends will enjoy adventure activities, bushcraft, creative outdoor play, and more—all in a safe, supervised environment with trained facilitators.",
+      "Bring the birthday child and their friends to Karura Forest (Gate F, Sigiria) for a facilitator-led outdoor party in a safe, supervised setting.",
     features: [
-      "Adventure activities like obstacle courses, rope course, nature scavenger hunts",
-      "Bushcraft and creative outdoor play",
-      "Safe, supervised fun with trained facilitators",
-      "Custom themes and setups to make the day extra special",
+      "Facilitation, all activity equipment and safety supervision",
+      "Park entry included for Karura bookings, except Pick & Play",
+      "Packages for ages 2 and under, 3 to 15 and 16+",
     ],
-    idealFor: "Perfect for children of all ages who love nature, movement, and exploration.",
-    note: "In line with forest guidelines, no single-use plastics are allowed, and our team will help handle all forest logistics on your behalf—so you can relax and enjoy the celebration.",
+    idealFor: "For families who want a birthday in the forest.",
+    note: "Sound systems are not allowed at Karura Gate F, and archery is available at Ngong only. In line with forest guidelines, no single-use plastics are allowed.",
   },
   {
     id: "we-come-to-you",
     title: "We Come to You",
     icon: "Home",
-    shortDescription: "No need to travel—we can bring the adventure to your chosen location!",
+    shortDescription: "We bring the party to your home or garden.",
     fullDescription:
-      "No need to travel—we can bring the adventure to your chosen location! Our team sets up fun, engaging, and safe outdoor activities wherever you are, with full facilitation and equipment provided for stress-free planning.",
+      "No need to travel: our facilitators bring the games, adventures and equipment to your own home or garden.",
     features: [
-      "Our team sets up fun, engaging, and safe outdoor activities wherever you are",
-      "Ideal for home gardens, schools, or community spaces",
-      "Activities can be customized for your child's age, interests, and group size",
-      "Full facilitation and equipment provided, so you can enjoy stress-free planning",
+      "Facilitation, all activity equipment and safety supervision",
+      "The same packages and per-child prices as in the forest",
+      "Any travel charge is quoted by our team before you pay",
     ],
-    idealFor: "Perfect for families looking for outdoor birthday parties without leaving home.",
+    idealFor: "For families who want an outdoor birthday party without leaving home.",
   },
   {
     id: "overnight-camping",
     title: "Overnight Camping (Preteens & Teens)",
     icon: "Moon",
-    shortDescription: "Take your child's birthday to the next level with an immersive overnight adventure.",
+    shortDescription: "An overnight birthday adventure, quoted by our team.",
     fullDescription:
-      "Take your child's birthday to the next level with an immersive overnight adventure. We offer flexible locations: you can host a backyard camping party at your home, use a shared clubhouse or school compound, or venture into nature for a full wilderness experience.",
+      "Take the birthday to the next level with an overnight camping party. Every overnight is planned and quoted by our team.",
     features: [
-      "Sleep in spacious tents and enjoy hands-on adventure activities like archery, orienteering, and bushcraft",
-      "Bond with friends through night activities, campfire stories, and outdoor movie nights under the stars",
-      "Build life skills including independence, teamwork, resilience, and problem-solving while having the time of their lives",
+      "Quoted for your group, venue and date",
+      "Book on this page and we will send your quotation",
     ],
-    idealFor:
-      "Perfect for preteens and teenagers seeking a memorable, adventurous birthday celebration beyond the ordinary.",
+    idealFor: "For preteens and teenagers who want more than an afternoon.",
+    note: "Overnights never run at Karura, which is licensed for day use only.",
   },
 ];
 
-const defaultConfig: PartiesPageConfig = {
-  title: "Parties & Celebrations",
-  subtitle: "Customised parties and team-building events with a focus on fun and tangible outcomes.",
-  description:
-    "Make your special occasion extraordinary! Our outdoor party packages combine nature, adventure, and celebration for birthday parties, family gatherings, and group events.",
+const defaultContent: PartiesContent = {
+  heading: "Birthday parties in the forest, or at your home",
+  tagline: "Facilitator-led outdoor birthday parties in Nairobi, for ages 2 and under up to 16+",
+  quickAnswer:
+    "Amuse runs facilitator-led outdoor birthday parties in Nairobi, in Karura Forest or at the family's home or garden, for children aged 2 and under up to 16+. Packages are priced per child and start at KES 1,000 (about US$8): Pick & Play (any 2 activities), the Amuse Party (up to 5 activities, KES 1,200–1,600) and the Ultimate Celebration (KES 1,700–2,100). Rates include facilitation, equipment and safety supervision, and park entry for Karura bookings.",
+  imageAlt: "Children playing party games in Karura Forest, Nairobi",
+  quickFacts: [
+    { question: "What is it?", answer: "Outdoor, facilitator-led birthday parties for children and teens" },
+    { question: "Where?", answer: "Karura Forest (Gate F, Sigiria), Ngong Road Forest Sanctuary, or the family's own home or garden" },
+    { question: "Ages?", answer: "2 and under (Little Explorers) · 3–15 years · 16+ years" },
+    { question: "Lowest price?", answer: "KES 1,000 per child (Pick & Play, or Little Explorers for 2 and under)" },
+    { question: "What is included?", answer: "Facilitation, all activity equipment and safety supervision; park entry for Karura bookings (except Pick & Play)" },
+    { question: "How to book?", answer: "Online at amusekenya.co.ke/group-activities/parties; a confirmation and QR code are emailed after booking" },
+    { question: "Payment?", answer: "Online when booking, or M-Pesa; cards are not accepted at the venues" },
+  ],
+  ageBands: [
+    { title: "2 and under", text: "Little Explorers, our package for the youngest children." },
+    { title: "3–15 years", text: "Pick & Play (any 2 activities), the Amuse Party (up to 5 activities) or the Ultimate Celebration." },
+    { title: "16+ years", text: "Pick & Play, the Adventure Package or the Ultimate Adventure." },
+  ],
+  packagesNote: "Prices are per child and depend on how many children come. Park entry is included for Karura bookings, except Pick & Play.",
+  included: [
+    "Facilitation by our team",
+    "All activity equipment",
+    "Safety supervision",
+    "Park entry for Karura bookings (except Pick & Play)",
+  ],
+  parentsBring: [],
+  extrasNote: "Extras marked \"on request\" are quoted by our team.",
+  hostIntro: "We host parties in Karura Forest (Gate F, Sigiria), at Ngong Road Forest Sanctuary, or at your own home or garden.",
+  hostRules: [
+    "Sound systems are not allowed at Karura Gate F.",
+    "Archery is available at Ngong only.",
+    "Overnights never run at Karura.",
+  ],
+  howToBook: [
+    "Choose your package, date, time and venue in the form on this page.",
+    "Pay in full online to reserve your time, or book and we will email your quotation.",
+    "A confirmation and QR code are emailed after booking.",
+  ],
+  paymentNote: "Pay online when booking, or by M-Pesa. Cards are not accepted at the venues.",
+  cancellation: [
+    "Full refund when you cancel 7 or more days before the party.",
+    "50% refund when you cancel within 7 days of the party.",
+    "No refund within 48 hours of the party, or for no-shows.",
+    "Park fees are non-refundable.",
+    "In severe weather we reschedule the party.",
+  ],
+  faqs: [
+    { question: "How much does a birthday party cost?", answer: "Packages are priced per child and start at KES 1,000 (about US$8). Pick & Play and Little Explorers are KES 1,000 per child, the Amuse Party is KES 1,200–1,600 and the Ultimate Celebration is KES 1,700–2,100, depending on how many children come." },
+    { question: "What ages do you host parties for?", answer: "Children aged 2 and under (Little Explorers), 3–15 years, and 16+ years." },
+    { question: "Where do the parties take place?", answer: "In Karura Forest (Gate F, Sigiria), at Ngong Road Forest Sanctuary, or at the family's own home or garden." },
+    { question: "What is included in the price?", answer: "Facilitation, all activity equipment and safety supervision. Park entry is included for Karura bookings, except Pick & Play." },
+    { question: "How do I book and pay?", answer: "Book online on this page. You can pay online when booking, or by M-Pesa; cards are not accepted at the venues. A confirmation and QR code are emailed after booking." },
+    { question: "Can we have a sound system, archery or an overnight at Karura?", answer: "Sound systems are not allowed at Karura Gate F, archery is available at Ngong only, and overnights never run at Karura." },
+    { question: "What happens if we cancel or it rains?", answer: "You receive a full refund 7 or more days before the party and 50% within 7 days. There is no refund within 48 hours or for no-shows, and park fees are non-refundable. In severe weather we reschedule." },
+  ],
+};
+
+export const defaultPartiesConfig: PartiesPageConfig = {
+  contentVersion: PARTIES_CONTENT_VERSION,
   featuredMediaUrl: "",
   mediaType: "photo",
+  content: defaultContent,
   partyOptions: defaultPartyOptions,
-  details: {
-    partyTypes: "Birthdays, anniversaries, reunions",
-    groupSize: "10-50 guests",
-    duration: "Half-day / Full-day / Overnight",
-    location: "Our center or your choice",
-  },
-  whatsIncluded: [
-    "Customized party themes",
-    "Outdoor adventure activities",
-    "Party games and entertainment",
-    "Dedicated party area",
-    "Basic decorations and setup",
-    "Professional event coordination",
-    "Photography opportunities",
-    "Age-appropriate activities",
-    "Safety equipment and supervision",
-    "Flexible catering options",
-  ],
-  addOns: [
-    { icon: "Cake", text: "Custom cake and catering services" },
-    { icon: "Camera", text: "Professional photography package" },
-    { icon: "Star", text: "Special activity sessions (rock climbing, kayaking)" },
-    { icon: "Gift", text: "Party favors and gift bags" },
-  ],
+  pricing: DEFAULT_PARTIES_PRICING,
   formConfig: {
     formTitle: "Book Your Party",
-    ctaText: "Book Party",
-    fields: {
-      occasion: { label: "Occasion", placeholder: "Select occasion" },
-      parentName: { label: "Organizer Name", placeholder: "Enter your full name" },
-      childName: { label: "Child Name", placeholder: "Enter child's full name" },
-      dateOfBirth: { label: "Date of Birth", placeholder: "Select date" },
-      specialNeeds: { label: "Special/Medical Needs", placeholder: "Allergies, medical conditions, etc." },
-      guestsNumber: { label: "Number of Guests", placeholder: "Total number of guests (10-50)" },
-      packageType: { label: "Package Type", placeholder: "Select package" },
-      eventTiming: { label: "Event Timing", placeholder: "Select timing" },
-      eventDate: { label: "Event Date", placeholder: "Select date" },
-      startTime: { label: "Start Time", placeholder: "e.g., 09:00" },
-      endTime: { label: "End Time", placeholder: "e.g., 14:00" },
-      location: { label: "Location", placeholder: "Select location" },
-      decor: { label: "Enhanced Decoration Package" },
-      catering: { label: "Catering Services" },
-      photography: { label: "Professional Photography" },
-      activities: { label: "Special Activities" },
-      email: { label: "Email Address", placeholder: "your@email.com" },
-      phone: { label: "Phone Number", placeholder: "+254 114 705763" },
-    },
+    ctaText: "Book",
     buttons: {
-      submit: "Book Party",
+      submit: "Book only",
+      payInFull: "Pay in full",
       addChild: "Add Child",
-      removeChild: "Remove",
-      back: "Back to Home",
+      back: "Back to Programs",
     },
     messages: {
-      successMessage: "Party booking submitted successfully! We'll contact you shortly.",
-      errorMessage: "Failed to submit booking. Please try again.",
+      successMessage: "Booking request received. Your quotation is on its way to your email.",
+      paidMessage: "Payment received. Thank you!",
+      errorMessage: "We could not submit your booking. Please try again.",
       loadingMessage: "Submitting...",
     },
   },
-  metaTitle: "Parties & Celebrations | Amuse Kenya Forest Adventures",
+  metaTitle: "Kids Birthday Parties in Nairobi | Forest Parties | Amuse",
   metaDescription:
-    "Host unforgettable birthday parties and celebrations at Karura Forest, at your venue, or as an overnight camping experience. Outdoor adventure parties for all ages.",
+    "Outdoor birthday parties in Karura Forest or at your home. Facilitator-led games and adventures for ages 2 to 16+. From KES 1,000 per child.",
+  keywords:
+    "kids birthday party Nairobi, outdoor birthday party Nairobi, Karura Forest birthday party, kids party venues Nairobi, birthday party at home Nairobi, teen birthday party Nairobi, toddler birthday party Nairobi, party entertainers Nairobi",
+};
+
+/** Saved editor values over the defaults; a page saved before the 2026 rate card keeps only its picture. */
+export const mergePartiesConfig = (saved: unknown): PartiesPageConfig => {
+  const s = (saved && typeof saved === "object" ? saved : {}) as Partial<PartiesPageConfig>;
+  const base = defaultPartiesConfig;
+  const media = {
+    featuredMediaUrl: typeof s.featuredMediaUrl === "string" ? s.featuredMediaUrl : base.featuredMediaUrl,
+    mediaType: s.mediaType === "video" ? ("video" as const) : ("photo" as const),
+    videoThumbnail: s.videoThumbnail,
+  };
+  if (s.contentVersion !== PARTIES_CONTENT_VERSION) return { ...base, ...media };
+  return {
+    ...base,
+    ...media,
+    content: { ...base.content, ...(s.content || {}) },
+    partyOptions: Array.isArray(s.partyOptions) && s.partyOptions.length ? s.partyOptions : base.partyOptions,
+    pricing: normalizePartiesPricing(s.pricing),
+    formConfig: {
+      ...base.formConfig,
+      ...(s.formConfig || {}),
+      buttons: { ...base.formConfig.buttons, ...(s.formConfig?.buttons || {}) },
+      messages: { ...base.formConfig.messages, ...(s.formConfig?.messages || {}) },
+    },
+    metaTitle: s.metaTitle || base.metaTitle,
+    metaDescription: s.metaDescription || base.metaDescription,
+    keywords: s.keywords || base.keywords,
+  };
 };
 
 export const usePartiesPageConfig = () => {
@@ -177,16 +241,11 @@ export const usePartiesPageConfig = () => {
 
       // Load from experience_page content type
       const content = await cmsService.getContentBySlug("parties-page", "experience_page");
-
-      if (content?.metadata?.pageConfig) {
-        setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
-      } else {
-        setConfig(defaultConfig);
-      }
+      setConfig(mergePartiesConfig(content?.metadata?.pageConfig));
     } catch (err) {
       console.error("Error loading parties config:", err);
       setError("Failed to load configuration");
-      setConfig(defaultConfig);
+      setConfig(defaultPartiesConfig);
     } finally {
       setIsLoading(false);
     }

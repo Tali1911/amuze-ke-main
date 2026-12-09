@@ -9,6 +9,9 @@ export interface EventBookingRow {
   guests_number?: unknown;
   adults_number?: unknown;
   children_number?: unknown;
+  children_count?: unknown;
+  adults_billed?: unknown;
+  extras?: unknown;
   location?: unknown;
   custom_location?: unknown;
   event_date?: unknown;
@@ -27,7 +30,9 @@ export const CUSTOM_LOCATION_MAX = 200;
 
 export const PARTY_LOCATIONS: Record<string, string> = {
   'karura-f': 'Karura Gate F',
+  ngong: 'Ngong Sanctuary',
   tigoni: 'Tigoni',
+  overnight: 'Overnight camping',
 };
 
 export const TEAM_BUILDING_LOCATIONS: Record<string, string> = {
@@ -40,7 +45,14 @@ export const TEAM_BUILDING_LOCATIONS: Record<string, string> = {
 };
 
 const PACKAGE_LABELS: Record<EventProgram, Record<string, string>> = {
-  parties: { 'half-day': 'Half-Day Package', 'full-day': 'Full-Day Package' },
+  parties: {
+    'half-day': 'Half-Day Package',
+    'full-day': 'Full-Day Package',
+    'little-explorers': 'Little Explorers',
+    'pick-and-play': 'Pick & Play',
+    'amuse-party': 'Amuse Party',
+    'ultimate-celebration': 'Ultimate Celebration',
+  },
   'team-building': {
     adventure: 'Outdoor Challenges',
     bushcraft: 'Bushcraft & Survival',
@@ -117,6 +129,17 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export const expectedPeople = (registration: EventBookingRow | null | undefined, program: EventProgram): ExpectedPeople => {
   if (program === 'parties') {
+    // New bookings count children and billed adults separately; older ones hold one total.
+    const partyChildren = parseCount(registration?.children_count);
+    if (partyChildren !== null) {
+      const billed = parseCount(registration?.adults_billed) ?? 0;
+      return {
+        total: partyChildren + billed,
+        adults: billed,
+        children: partyChildren,
+        label: `${plural(partyChildren, 'child', 'children')}${billed > 0 ? `, ${plural(billed, 'adult', 'adults')} added to the bill` : ''}`,
+      };
+    }
     const total = parseCount(registration?.guests_number);
     const raw = String(registration?.guests_number ?? '').trim();
     return { total, label: total !== null ? plural(total, 'person', 'people') : raw || 'Not provided' };
@@ -169,8 +192,11 @@ const titleCase = (value: unknown) =>
   String(value ?? '').replace(/[-_]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
 
 export const eventBookingSummary = (registration: EventBookingRow | null | undefined, program: EventProgram) => {
-  const pkg = program === 'parties' ? registration?.package_type : registration?.package;
-  const addOns = [
+  const pkg = program === 'parties' ? registration?.package || registration?.package_type : registration?.package;
+  const partyExtras = program === 'parties' && Array.isArray(registration?.extras) ? (registration!.extras as unknown[]) : null;
+  const addOns = partyExtras && partyExtras.length
+    ? partyExtras.filter((e): e is string => typeof e === 'string').map(titleCase)
+    : [
     registration?.decor && (program === 'parties' ? 'Enhanced Decoration Package' : 'Decoration'),
     registration?.catering && (program === 'parties' ? 'Catering Services' : 'Catering'),
     program === 'parties' && registration?.photography && 'Professional Photography',

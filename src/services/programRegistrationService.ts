@@ -323,24 +323,62 @@ export const teamBuildingService = {
 };
 
 // Parties Service
+const LEGACY_PARTY_LOCATIONS = ['karura-f', 'tigoni'];
+// The booking table has not received the Parties update yet (missing column or old allowed values).
+const isOldPartiesTable = (error: any) =>
+  ['PGRST204', '42703', '23502', '23514'].includes(String(error?.code || ''));
+
+export const PARTY_SLOT_UNAVAILABLE = 'PARTY_SLOT_UNAVAILABLE';
+export const PARTY_SLOT_UNAVAILABLE_MESSAGE =
+  'This time has just become unavailable at this venue. Please choose another time or date.';
+
 export const partiesService = {
+  /**
+   * Saves a public booking as an unpaid enquiry. The id is created in the browser because anonymous
+   * visitors cannot read rows back; only the payment function or staff can make a booking paid.
+   */
   async create(data: any) {
-    const row = {
-      occasion: data.occasion,
+    const extras: string[] = Array.isArray(data.extras) ? data.extras : [];
+    const childrenCount = Number(data.childrenCount) || 0;
+    const adultsBilled = Math.max(0, Number(data.adultsBilled) || 0);
+    // Dates of birth are saved as calendar days so a Kenya-midnight pick never shifts to the day before.
+    const children = (data.children || []).map((child: any) => ({
+      childName: child.childName,
+      dateOfBirth: toEventDateValue(child.dateOfBirth),
+      specialNeeds: child.specialNeeds || '',
+    }));
+    const shared = {
+      occasion: data.occasion || 'birthday',
       parent_name: data.parentName,
-      children: data.children,
-      guests_number: data.guestsNumber,
-      package_type: data.packageType,
+      children,
+      guests_number: String(childrenCount + adultsBilled),
       event_date: toEventDateValue(data.eventDate),
-      location: data.location,
-      ...clientVenue(data),
-      decor: data.decor || false,
-      catering: data.catering || false,
-      photography: data.photography || false,
-      activities: data.activities || false,
+      decor: extras.includes('decor'),
+      catering: extras.includes('catering'),
+      photography: extras.includes('photography'),
+      activities: false,
       email: data.email,
       phone: data.phone,
       consent_given: data.consent,
+    };
+    const row = {
+      ...(data.id ? { id: data.id } : {}),
+      ...shared,
+      package: data.packageType,
+      package_type: data.packageType,
+      children_count: childrenCount,
+      adults_billed: adultsBilled,
+      extras,
+      start_time: data.startTime,
+      end_time: data.endTime,
+      location: data.location,
+      ...clientVenue(data),
+      venue: data.venueLabel || null,
+      estimated_total: data.estimatedTotal ?? null,
+      quote_number: data.quoteNumber || null,
+      qr_code: data.qrCode || null,
+      status: 'enquiry',
+      payment_status: 'unpaid',
     };
 
     const { error } = await supabase
@@ -348,8 +386,27 @@ export const partiesService = {
       .insert([row] as any);
 
     // IMPORTANT: avoid .select() for anon submissions (RLS blocks SELECT)
-    if (error) throw error;
-    return row;
+    if (!error) return { ...row, legacy: false };
+
+    if (/PARTY_(SLOT_TAKEN|DAY_FULL)/.test(String(error.message || ''))) {
+      throw Object.assign(new Error(PARTY_SLOT_UNAVAILABLE_MESSAGE), { code: PARTY_SLOT_UNAVAILABLE });
+    }
+    if (!isOldPartiesTable(error)) throw error;
+
+    // Until the database update is applied, keep the enquiry in the old shape so no booking is lost.
+    // The new details still reach the client and staff through the confirmation email.
+    const listed = LEGACY_PARTY_LOCATIONS.includes(data.location);
+    const legacyRow = {
+      ...shared,
+      package_type: 'half-day',
+      location: listed ? data.location : 'other',
+      ...(listed ? {} : { custom_location: String(data.customLocation || data.venueLabel || 'Client venue').slice(0, 200) }),
+    };
+    const { error: legacyError } = await supabase
+      .from('parties_registrations' as any)
+      .insert([legacyRow] as any);
+    if (legacyError) throw legacyError;
+    return { ...row, legacy: true };
   },
 
   async getAll(filters?: { status?: string }) {

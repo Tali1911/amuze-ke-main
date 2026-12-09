@@ -2,6 +2,7 @@ import { CampRegistration } from '@/types/campRegistration';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { saveAs } from 'file-saver';
+import { PARTY_EXPORT_HEADERS, partyExportCells, partySummary } from '@/utils/parties';
 import { EVENT_EXPORT_HEADERS, eventExportCells, eventProgramFromName } from '@/utils/eventBookingDetails';
 import { TEAM_BUILDING_EXPORT_HEADERS, teamBuildingExportCells, teamBuildingSummary } from '@/utils/teamBuilding';
 import JSZip from 'jszip';
@@ -193,6 +194,7 @@ export const exportService = {
     const eventProgram = eventProgramFromName(programType);
     if (eventProgram) headers.push(...EVENT_EXPORT_HEADERS);
     if (eventProgram === 'team-building') headers.push(...TEAM_BUILDING_EXPORT_HEADERS);
+    if (eventProgram === 'parties') headers.push(...PARTY_EXPORT_HEADERS);
 
     const rows = registrations.map(reg => {
       const row = [
@@ -210,6 +212,7 @@ export const exportService = {
       if (reg.children) row.push(reg.children.length || 0);
       if (eventProgram) row.push(...eventExportCells(reg, eventProgram));
       if (eventProgram === 'team-building') row.push(...teamBuildingExportCells(reg));
+      if (eventProgram === 'parties') row.push(...partyExportCells(reg));
 
       return row;
     });
@@ -247,10 +250,13 @@ export const exportService = {
       ...(eventProgram === 'team-building'
         ? (({ programme, estimate, payment }) => [programme, estimate, payment])(teamBuildingSummary(reg))
         : []),
+      ...(eventProgram === 'parties'
+        ? (({ packageLabel, estimate, payment }) => [packageLabel, estimate, payment])(partySummary(reg))
+        : []),
     ]);
 
     autoTable(doc, {
-      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(eventProgram ? EVENT_EXPORT_HEADERS : []), ...(eventProgram === 'team-building' ? ['Programme', 'Estimate', 'Payment'] : [])]],
+      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(eventProgram ? EVENT_EXPORT_HEADERS : []), ...(eventProgram === 'team-building' ? ['Programme', 'Estimate', 'Payment'] : []), ...(eventProgram === 'parties' ? ['Package', 'Estimate', 'Payment'] : [])]],
       body: tableData,
       startY: 40,
       styles: { fontSize: 8, cellPadding: 2 },

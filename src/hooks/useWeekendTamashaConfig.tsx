@@ -33,7 +33,7 @@ export interface WeekendTamashaConfig {
   options: TamashaOption[];
   currency: string;
   payOnDay: string;
-  buttons: { registerOnly: string; registerAndPay: string; addChild: string };
+  buttons: { registerOnly: string; registerAndPay: string; addChild: string; adultJoining: string };
   messages: { registrationSuccess: string; registrationError: string; chooseOption: string };
   metaTitle: string;
   metaDescription: string;
@@ -118,6 +118,7 @@ export const defaultWeekendTamashaConfig: WeekendTamashaConfig = {
     registerOnly: 'Register Only',
     registerAndPay: 'Register & Pay Now',
     addChild: 'Add Another Child',
+    adultJoining: 'An adult is joining too',
   },
   messages: {
     registrationSuccess: 'Registration submitted successfully! See you at the Tamasha.',

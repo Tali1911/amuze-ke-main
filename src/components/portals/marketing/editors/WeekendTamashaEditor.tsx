@@ -12,7 +12,7 @@ import { cmsService } from '@/services/cmsService';
 import {
   defaultWeekendTamashaConfig, loadWeekendTamashaConfig, WEEKEND_TAMASHA_CMS_KEY, WeekendTamashaConfig,
 } from '@/hooks/useWeekendTamashaConfig';
-import { mergeTamashaOptions, tamashaLocationLabel } from '@/utils/weekendTamasha';
+import { mergeTamashaOptions, tamashaLocationLabel, tamashaOptionAllowsAdult } from '@/utils/weekendTamasha';
 import MediaUploader from './MediaUploader';
 
 interface WeekendTamashaEditorProps {
@@ -91,6 +91,10 @@ export const WeekendTamashaEditor: React.FC<WeekendTamashaEditorProps> = ({ isOp
     event.preventDefault();
     if (config.options.some((option) => !Number.isFinite(Number(option.price)) || Number(option.price) < 0)) {
       toast.error('Prices must be 0 or more.');
+      return;
+    }
+    if (config.options.some((option) => option.adultPrice !== undefined && (!Number.isFinite(Number(option.adultPrice)) || Number(option.adultPrice) < 0))) {
+      toast.error('Adult prices must be 0 or more, or left blank.');
       return;
     }
     setIsSaving(true);
@@ -184,6 +188,7 @@ export const WeekendTamashaEditor: React.FC<WeekendTamashaEditorProps> = ({ isOp
                   <p className="text-sm text-muted-foreground">
                     New prices apply to new bookings only; existing bookings keep the price they were booked at.
                     A price of 0 shows the activity as "Pay on the day" and it cannot be booked online.
+                    An adult can join a child on archery, painting and trampoline only; leave the adult price blank to charge the child price.
                   </p>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -209,6 +214,20 @@ export const WeekendTamashaEditor: React.FC<WeekendTamashaEditorProps> = ({ isOp
                           onChange={(event) => set({ options: config.options.map((item, i) => i === index ? { ...item, price: event.target.value === '' ? NaN : Number(event.target.value) } : item) })}
                         />
                       </div>
+                      {tamashaOptionAllowsAdult(option) && (
+                        <div className="sm:col-start-3">
+                          <Label htmlFor={`wt-option-adult-price-${option.id}`} className="text-xs">Adult price</Label>
+                          <Input
+                            id={`wt-option-adult-price-${option.id}`}
+                            type="number"
+                            min={0}
+                            step={50}
+                            placeholder="Same as child"
+                            value={typeof option.adultPrice === 'number' && Number.isFinite(option.adultPrice) && option.adultPrice > 0 ? option.adultPrice : ''}
+                            onChange={(event) => set({ options: config.options.map((item, i) => i === index ? { ...item, adultPrice: event.target.value === '' ? undefined : Number(event.target.value) } : item) })}
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </CardContent>

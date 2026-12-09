@@ -1,0 +1,665 @@
+import React, { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import * as XLSX from 'xlsx';
+import { ArrowLeftRight, ClipboardCheck, Download, ListChecks, MapPin, Minus, Package, Pencil, Plus, Search, Archive, Upload, Wrench } from 'lucide-react';
+import { toast } from '@/hooks/use-toast';
+import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
+import { inventoryService, INVENTORY_HISTORY_LIMIT } from '@/services/inventoryService';
+import {
+  INVENTORY_CATEGORIES, INVENTORY_KIND_LABELS, INVENTORY_OUT_REASONS, INVENTORY_UNITS, STOCK_STATUS_LABELS,
+  inventoryErrorMessage, isLoss, itemStatus, itemTotal, quantityAt, stockTakeDifference, stockValue,
+  validateMove, validateTransfer, CONDITION_LABELS, INVENTORY_CONDITIONS, conditionAt, validateCondition,
+  type InventoryCondition, type InventoryItem, type InventoryMoveKind, type StockStatus,
+} from '@/utils/inventory';
+import { buildInventoryWorkbook } from '@/utils/inventorySheet';
+import { downloadInventoryReport } from '@/utils/inventoryReportExport';
+import { InventoryBulkCountDialog } from './InventoryBulkCountDialog';
+import { InventoryImportDialog } from './InventoryImportDialog';
+
+const ALL = 'all';
+const kes = (n: number) => `KES ${Math.round(n).toLocaleString('en-KE')}`;
+const qty = (n: number) => Number(n).toLocaleString('en-KE', { maximumFractionDigits: 2 });
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const when = (iso: string) => new Date(iso).toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+const STATUS_VARIANT: Record<StockStatus, 'outline' | 'secondary' | 'destructive'> = { in: 'outline', low: 'secondary', out: 'destructive' };
+const MOVE_TITLES: Record<InventoryMoveKind, string> = { in: 'Check stock in', out: 'Check stock out', adjust: 'Stock take (physical count)' };
+
+const emptyItem = { id: '', name: '', category: INVENTORY_CATEGORIES[0] as string, unit: INVENTORY_UNITS[0] as string, reorder_level: '', supplier: '', description: '' };
+const emptyMove = { itemId: '', locationId: '', quantity: '', reason: '', unitCost: '', supplier: '', reference: '', note: '' };
+const emptyTransfer = { itemId: '', fromId: '', toId: '', quantity: '', note: '', condition: 'good' as InventoryCondition };
+const emptyCondition = { itemId: '', locationId: '', neutral: '', bad: '', note: '' };
+
+const Field: React.FC<{ label: string; htmlFor?: string; children: React.ReactNode }> = ({ label, htmlFor, children }) => (
+  <div className="space-y-1.5">
+    <Label htmlFor={htmlFor}>{label}</Label>
+    {children}
+  </div>
+);
+
+const Pick: React.FC<{
+  label: string; value: string; onChange: (v: string) => void; placeholder: string;
+  options: { value: string; label: string }[];
+}> = ({ label, value, onChange, placeholder, options }) => (
+  <Field label={label}>
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectContent>
+        {options.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  </Field>
+);
+
+export const InventoryManagement: React.FC = () => {
+  const { user } = useSupabaseAuth();
+  const queryClient = useQueryClient();
+  const { data, isLoading, isFetching, error } = useQuery({ queryKey: ['inventory'], queryFn: () => inventoryService.load() });
+
+  const [location, setLocation] = useState(ALL);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState(ALL);
+  const [historyKind, setHistoryKind] = useState(ALL);
+  const [itemForm, setItemForm] = useState<typeof emptyItem | null>(null);
+  const [moveKind, setMoveKind] = useState<InventoryMoveKind | null>(null);
+  const [moveForm, setMoveForm] = useState(emptyMove);
+  const [transferForm, setTransferForm] = useState<typeof emptyTransfer | null>(null);
+  const [locationsOpen, setLocationsOpen] = useState(false);
+  const [newLocation, setNewLocation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(ALL);
+  const [conditionForm, setConditionForm] = useState<typeof emptyCondition | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
+
+  const staffName = (user?.user_metadata?.full_name as string) || user?.email || '';
+  const locationId = location === ALL ? null : location;
+
+  const locations = useMemo(() => data?.locations ?? [], [data]);
+  const activeLocations = useMemo(() => locations.filter(l => l.is_active), [locations]);
+  const items = useMemo(() => (data?.items ?? []).filter(i => i.is_active), [data]);
+  const stock = useMemo(() => data?.stock ?? [], [data]);
+  const itemById = useMemo(() => new Map((data?.items ?? []).map(i => [i.id, i])), [data]);
+  const locationById = useMemo(() => new Map(locations.map(l => [l.id, l])), [locations]);
+
+  const stats = useMemo(() => {
+    const lowOrOut = items.filter(i => itemStatus(i, stock, locationId) !== 'in').length;
+    const losses = (data?.monthLosses ?? [])
+      .filter(t => isLoss(t) && (!locationId || t.location_id === locationId))
+      .reduce((sum, t) => sum + Math.abs(Number(t.quantity)) * (Number(itemById.get(t.item_id)?.avg_cost) || 0), 0);
+    return { value: stockValue(items, stock, locationId), lowOrOut, count: items.length, losses };
+  }, [items, stock, locationId, data, itemById]);
+
+  const shownItems = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return items.filter(i =>
+      (category === ALL || i.category === category) &&
+      (show === ALL || (show === 'low' ? itemStatus(i, stock, locationId) !== 'in' : conditionAt(stock, i.id, locationId).bad > 0)) &&
+      (!term || i.name.toLowerCase().includes(term) || (i.supplier || '').toLowerCase().includes(term) || (i.description || '').toLowerCase().includes(term)));
+  }, [items, search, category, show, stock, locationId]);
+
+  const shownHistory = useMemo(() => (data?.history ?? []).filter(t =>
+    (!locationId || t.location_id === locationId) &&
+    (historyKind === ALL || (historyKind === 'loss' ? isLoss(t)
+      : historyKind === 'transfer' ? t.kind.startsWith('transfer') : t.kind === historyKind))),
+  [data, locationId, historyKind]);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['inventory'] });
+  const fail = (e: unknown) => toast({ title: 'Not saved', description: inventoryErrorMessage(e instanceof Error ? e.message : ''), variant: 'destructive' });
+  const run = async (work: () => Promise<void>, done: string, close: () => void) => {
+    setBusy(true);
+    try {
+      await work();
+      toast({ title: done });
+      close();
+      await refresh();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openMove = (kind: InventoryMoveKind, itemId = '') => {
+    setMoveForm({ ...emptyMove, itemId, locationId: locationId || (activeLocations.length === 1 ? activeLocations[0].id : '') });
+    setMoveKind(kind);
+  };
+  const openTransfer = (itemId = '') => setTransferForm({ ...emptyTransfer, itemId, fromId: locationId || '' });
+
+  const moveItem = itemById.get(moveForm.itemId);
+  const moveAvailable = moveForm.itemId && moveForm.locationId ? quantityAt(stock, moveForm.itemId, moveForm.locationId) : 0;
+  const transferAvailable = transferForm?.itemId && transferForm.fromId
+    ? conditionAt(stock, transferForm.itemId, transferForm.fromId)[transferForm.condition] : 0;
+  const conditionHeld = conditionForm?.itemId && conditionForm.locationId ? conditionAt(stock, conditionForm.itemId, conditionForm.locationId) : null;
+
+  const openCondition = (itemId: string, atLocation: string) => {
+    const c = atLocation ? conditionAt(stock, itemId, atLocation) : null;
+    setConditionForm({ ...emptyCondition, itemId, locationId: atLocation, neutral: c ? String(c.neutral) : '', bad: c ? String(c.bad) : '' });
+  };
+  const submitCondition = () => {
+    if (!conditionForm || !conditionHeld) return void toast({ title: 'Choose a location.', variant: 'destructive' });
+    const neutral = Number(conditionForm.neutral || 0), bad = Number(conditionForm.bad || 0);
+    const problem = validateCondition(conditionHeld.quantity, neutral, bad);
+    if (problem) return void toast({ title: problem, variant: 'destructive' });
+    void run(() => inventoryService.setCondition({ itemId: conditionForm.itemId, locationId: conditionForm.locationId, neutral, bad, note: conditionForm.note, name: staffName }),
+      'Condition updated', () => setConditionForm(null));
+  };
+  const downloadSheet = () => {
+    if (activeLocations.length === 0) return void toast({ title: 'Add a location first.', variant: 'destructive' });
+    XLSX.writeFile(buildInventoryWorkbook(activeLocations, items, stock), `amuse-inventory-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+  const downloadReport = () => {
+    if (!data || isFetching || shownItems.length === 0) return;
+    setReportBusy(true);
+    const filters = [
+      category === ALL ? 'All categories' : category,
+      show === ALL ? 'All items' : show === 'low' ? 'Low or out of stock' : 'Needs attention (bad condition)',
+      search.trim() ? `Search: ${search.trim()}` : '',
+    ].filter(Boolean).join(' | ');
+    void downloadInventoryReport({ items: shownItems, stock, locations, locationId, filters })
+      .catch(() => toast({ title: 'Report could not be downloaded. Please try again.', variant: 'destructive' }))
+      .finally(() => setReportBusy(false));
+  };
+
+  const submitMove = () => {
+    if (!moveKind) return;
+    const quantity = moveForm.quantity === '' ? NaN : Number(moveForm.quantity);
+    const problem = validateMove({ kind: moveKind, itemId: moveForm.itemId, locationId: moveForm.locationId, quantity, reason: moveForm.reason, note: moveForm.note, available: moveAvailable });
+    if (problem) return void toast({ title: problem, variant: 'destructive' });
+    void run(() => inventoryService.move({
+      itemId: moveForm.itemId, locationId: moveForm.locationId, kind: moveKind, quantity,
+      reason: moveKind === 'in' ? 'Purchase / delivery' : moveKind === 'adjust' ? 'Stock take' : moveForm.reason,
+      unitCost: moveKind === 'in' && moveForm.unitCost !== '' ? Number(moveForm.unitCost) : null,
+      supplier: moveForm.supplier, reference: moveForm.reference, note: moveForm.note, name: staffName,
+    }), moveKind === 'in' ? 'Stock checked in' : moveKind === 'out' ? 'Stock checked out' : 'Stock take saved', () => setMoveKind(null));
+  };
+
+  const submitTransfer = () => {
+    if (!transferForm) return;
+    const quantity = transferForm.quantity === '' ? NaN : Number(transferForm.quantity);
+    const problem = validateTransfer({ itemId: transferForm.itemId, fromId: transferForm.fromId, toId: transferForm.toId, quantity, available: transferAvailable });
+    if (problem) return void toast({ title: transferForm.condition === 'good' ? problem : problem.replace('available', `in ${CONDITION_LABELS[transferForm.condition].toLowerCase()} condition`), variant: 'destructive' });
+    void run(() => inventoryService.transfer({ ...transferForm, quantity, name: staffName }), 'Stock transferred', () => setTransferForm(null));
+  };
+
+  const submitItem = () => {
+    if (!itemForm) return;
+    if (!itemForm.name.trim()) return void toast({ title: 'Give the item a name.', variant: 'destructive' });
+    void run(() => inventoryService.saveItem({ ...itemForm, id: itemForm.id || undefined, reorder_level: Number(itemForm.reorder_level) || 0 }),
+      itemForm.id ? 'Item updated' : 'Item added. Check in some stock to get started.', () => setItemForm(null));
+  };
+
+  const retireItem = (i: InventoryItem) => {
+    if (itemTotal(stock, i.id) > 0) return void toast({ title: 'There is still stock left. Check it out or transfer it first.', variant: 'destructive' });
+    if (!window.confirm(`Retire "${i.name}"? Its history is kept.`)) return;
+    void run(() => inventoryService.retireItem(i.id), 'Item retired', () => undefined);
+  };
+
+  const itemOptions = items.map(i => ({ value: i.id, label: i.name }));
+  const locationOptions = activeLocations.map(l => ({ value: l.id, label: l.name }));
+
+  if (isLoading) {
+    return <div className="space-y-4"><h2 className="text-2xl font-bold">Inventory</h2><p className="text-muted-foreground">Loading stock…</p></div>;
+  }
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <h2 className="text-2xl font-bold">Inventory</h2>
+        <Card><CardContent className="pt-6">
+          <p className="font-medium text-destructive">Inventory could not be loaded.</p>
+          <p className="text-sm text-muted-foreground mt-1">{inventoryErrorMessage(error instanceof Error ? error.message : '')}</p>
+          <Button variant="outline" className="mt-4" onClick={() => void refresh()}>Try again</Button>
+        </CardContent></Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h2 className="text-2xl font-bold">Inventory</h2>
+          <p className="text-muted-foreground">Check stock in and out at each location — every movement is on record.</p>
+        </div>
+        <div className="flex items-end gap-2">
+          <div className="w-56">
+            <Pick label="Location" value={location} onChange={setLocation} placeholder="All locations"
+              options={[{ value: ALL, label: 'All locations' }, ...locationOptions]} />
+          </div>
+          <Button variant="outline" onClick={() => setLocationsOpen(true)}><MapPin className="h-4 w-4 mr-2" />Manage locations</Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Stock value', value: kes(stats.value) },
+          { label: 'Low or out', value: String(stats.lowOrOut), warn: stats.lowOrOut > 0 },
+          { label: 'Items tracked', value: String(stats.count) },
+          { label: 'Lost / damaged this month', value: kes(stats.losses) },
+        ].map(s => (
+          <Card key={s.label}>
+            <CardContent className="pt-6">
+              <p className="text-sm text-muted-foreground">{s.label}</p>
+              <p className={`text-2xl font-bold ${s.warn ? 'text-destructive' : ''}`}>{s.value}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => openMove('in')}><Plus className="h-4 w-4 mr-2" />Check in</Button>
+        <Button variant="secondary" onClick={() => openMove('out')}><Minus className="h-4 w-4 mr-2" />Check out</Button>
+        <Button variant="outline" onClick={() => openTransfer()}><ArrowLeftRight className="h-4 w-4 mr-2" />Transfer</Button>
+        <Button variant="outline" onClick={() => openMove('adjust')}><ClipboardCheck className="h-4 w-4 mr-2" />Stock take</Button>
+        <Button variant="outline" onClick={() => setItemForm({ ...emptyItem })}><Package className="h-4 w-4 mr-2" />New item</Button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => setBulkOpen(true)}><ListChecks className="h-4 w-4 mr-2" />Bulk count</Button>
+        <Button variant="outline" onClick={() => setImportOpen(true)}><Upload className="h-4 w-4 mr-2" />Import spreadsheet</Button>
+        <Button variant="outline" onClick={downloadSheet}><Download className="h-4 w-4 mr-2" />Download stock sheet</Button>
+        <Button variant="outline" onClick={downloadReport} disabled={isFetching || reportBusy || shownItems.length === 0}><Download className="h-4 w-4 mr-2" />{reportBusy ? 'Preparing report…' : 'Download report (PDF)'}</Button>
+      </div>
+
+      <Tabs defaultValue="stock">
+        <TabsList>
+          <TabsTrigger value="stock">Stock</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="stock">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">{locationId ? `Stock at ${locationById.get(locationId)?.name ?? ''}` : 'Stock at all locations'}</CardTitle>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input aria-label="Search items" placeholder="Search items…" className="pl-9" value={search} onChange={e => setSearch(e.target.value)} />
+                </div>
+                <div className="sm:w-56">
+                  <Select value={category} onValueChange={setCategory}>
+                    <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>All categories</SelectItem>
+                      {INVENTORY_CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="sm:w-48">
+                  <Select value={show} onValueChange={setShow}>
+                    <SelectTrigger aria-label="Show"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>All items</SelectItem>
+                      <SelectItem value="low">Low or out of stock</SelectItem>
+                      <SelectItem value="bad">Needs attention (bad condition)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {shownItems.length === 0 ? (
+                <p className="py-8 text-center text-muted-foreground">
+                  {items.length === 0 ? 'No items yet. Add your first item with "New item".' : 'No items match your search.'}
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Item</TableHead>
+                        <TableHead>{locationId ? 'Quantity' : 'Quantity by location'}</TableHead>
+                        <TableHead className="text-right">Good</TableHead>
+                        <TableHead className="text-right">Neutral</TableHead>
+                        <TableHead className="text-right">Bad</TableHead>
+                        <TableHead className="text-right">Price per unit</TableHead>
+                        <TableHead className="text-right">Total amount</TableHead>
+                        <TableHead>Description</TableHead>
+                        <TableHead>Date updated</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {shownItems.map(i => {
+                        const status = itemStatus(i, stock, locationId);
+                        const c = conditionAt(stock, i.id, locationId);
+                        return (
+                          <TableRow key={i.id}>
+                            <TableCell className="min-w-[11rem]">
+                              <p className="font-medium">{i.name}</p>
+                              <p className="text-xs text-muted-foreground">{i.category} · warn below {qty(i.reorder_level)} {i.unit}</p>
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {locationId ? (
+                                <span className="font-medium">{qty(quantityAt(stock, i.id, locationId))} {i.unit}</span>
+                              ) : (
+                                <div className="space-y-0.5">
+                                  {activeLocations.map(l => (
+                                    <p key={l.id} className="text-sm"><span className="text-muted-foreground">{l.name}:</span> {qty(quantityAt(stock, i.id, l.id))}</p>
+                                  ))}
+                                  <p className="text-sm font-medium">Total: {qty(itemTotal(stock, i.id))} {i.unit}</p>
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">{qty(c.good)}</TableCell>
+                            <TableCell className="text-right">{qty(c.neutral)}</TableCell>
+                            <TableCell className={`text-right ${c.bad > 0 ? 'font-semibold text-destructive' : ''}`}>{qty(c.bad)}</TableCell>
+                            <TableCell className="text-right whitespace-nowrap">{Number(i.avg_cost) ? kes(i.avg_cost) : '—'}</TableCell>
+                            <TableCell className="text-right whitespace-nowrap">{Number(i.avg_cost) ? kes(c.quantity * Number(i.avg_cost)) : '—'}</TableCell>
+                            <TableCell className="max-w-[14rem] text-sm text-muted-foreground">{i.description || '—'}</TableCell>
+                            <TableCell className="whitespace-nowrap">{day(c.lastCounted)}</TableCell>
+                            <TableCell className="whitespace-nowrap"><Badge variant={STATUS_VARIANT[status]}>{STOCK_STATUS_LABELS[status]}</Badge></TableCell>
+                            <TableCell className="text-right whitespace-nowrap">
+                              <Button size="sm" variant="ghost" aria-label={`Check in ${i.name}`} onClick={() => openMove('in', i.id)}><Plus className="h-4 w-4" /></Button>
+                              <Button size="sm" variant="ghost" aria-label={`Check out ${i.name}`} onClick={() => openMove('out', i.id)}><Minus className="h-4 w-4" /></Button>
+                              <Button size="sm" variant="ghost" aria-label={`Transfer ${i.name}`} onClick={() => openTransfer(i.id)}><ArrowLeftRight className="h-4 w-4" /></Button>
+                              <Button size="sm" variant="ghost" aria-label={`Change condition of ${i.name}`} onClick={() => openCondition(i.id, locationId || '')}><Wrench className="h-4 w-4" /></Button>
+                              <Button size="sm" variant="ghost" aria-label={`Edit ${i.name}`}
+                                onClick={() => setItemForm({ id: i.id, name: i.name, category: i.category, unit: i.unit, reorder_level: String(i.reorder_level), supplier: i.supplier || '', description: i.description || '' })}>
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button size="sm" variant="ghost" aria-label={`Retire ${i.name}`} onClick={() => retireItem(i)}><Archive className="h-4 w-4" /></Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="history">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Movement history</CardTitle>
+              <div className="sm:w-56">
+                <Select value={historyKind} onValueChange={setHistoryKind}>
+                  <SelectTrigger aria-label="Movement type"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL}>All movements</SelectItem>
+                    <SelectItem value="in">Check ins</SelectItem>
+                    <SelectItem value="out">Check outs</SelectItem>
+                    <SelectItem value="transfer">Transfers</SelectItem>
+                    <SelectItem value="adjust">Stock takes</SelectItem>
+                    <SelectItem value="loss">Lost / damaged</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {shownHistory.length === 0 ? (
+                <p className="py-8 text-center text-muted-foreground">No movements to show yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Item</TableHead>
+                        <TableHead>Location</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead className="text-right">Change</TableHead>
+                        <TableHead className="text-right">Balance after</TableHead>
+                        <TableHead>Logged by</TableHead>
+                        <TableHead>Details</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {shownHistory.map(t => {
+                        const item = itemById.get(t.item_id);
+                        const change = Number(t.quantity);
+                        return (
+                          <TableRow key={t.id}>
+                            <TableCell className="whitespace-nowrap">{when(t.created_at)}</TableCell>
+                            <TableCell className="font-medium">{item?.name ?? 'Removed item'}</TableCell>
+                            <TableCell>{locationById.get(t.location_id)?.name ?? '—'}</TableCell>
+                            <TableCell><Badge variant={isLoss(t) ? 'destructive' : 'outline'}>{INVENTORY_KIND_LABELS[t.kind]}</Badge></TableCell>
+                            <TableCell className="text-right whitespace-nowrap">{change > 0 ? '+' : ''}{qty(change)} {item?.unit}</TableCell>
+                            <TableCell className="text-right">{qty(t.balance_after)}</TableCell>
+                            <TableCell>{t.logged_by_name || '—'}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              {[t.kind === 'out' || (t.kind === 'adjust' && t.reason !== 'Stock take') ? t.reason : null,
+                                t.kind === 'adjust' && (Number(t.neutral_after) || Number(t.bad_after)) ? `Neutral ${qty(Number(t.neutral_after) || 0)}, Bad ${qty(Number(t.bad_after) || 0)}` : null,
+                                t.supplier, t.reference, t.note].filter(Boolean).join(' · ') || '—'}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+              {(data?.history.length ?? 0) >= INVENTORY_HISTORY_LIMIT && (
+                <p className="mt-3 text-xs text-muted-foreground">Showing the latest {INVENTORY_HISTORY_LIMIT} movements.</p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Check in / check out / stock take */}
+      <Dialog open={!!moveKind} onOpenChange={o => !o && setMoveKind(null)}>
+        <DialogContent className="flex max-h-[92dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-12">
+            <DialogTitle>{moveKind ? MOVE_TITLES[moveKind] : ''}</DialogTitle>
+            <DialogDescription>
+              {moveKind === 'adjust' ? 'Enter what you physically counted. The difference is recorded.' : 'Choose the item and the location it applies to.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
+            <Pick label="Item" value={moveForm.itemId} onChange={v => setMoveForm({ ...moveForm, itemId: v })} placeholder="Choose an item" options={itemOptions} />
+            <Pick label="Location" value={moveForm.locationId} onChange={v => setMoveForm({ ...moveForm, locationId: v })} placeholder="Choose a location" options={locationOptions} />
+            {moveForm.itemId && moveForm.locationId && (
+              <p className="text-sm text-muted-foreground">Currently at this location: <span className="font-medium text-foreground">{qty(moveAvailable)} {moveItem?.unit}</span></p>
+            )}
+            <Field label={moveKind === 'adjust' ? 'Counted quantity' : 'Quantity'} htmlFor="inv-qty">
+              <Input id="inv-qty" type="number" min="0" step="any" value={moveForm.quantity} onChange={e => setMoveForm({ ...moveForm, quantity: e.target.value })} />
+            </Field>
+            {moveKind === 'adjust' && moveForm.quantity !== '' && moveForm.itemId && moveForm.locationId && (
+              <p className="text-sm text-muted-foreground">Difference: {qty(stockTakeDifference(moveAvailable, Number(moveForm.quantity)))} {moveItem?.unit}</p>
+            )}
+            {moveKind === 'in' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Unit cost (KES)" htmlFor="inv-cost">
+                  <Input id="inv-cost" type="number" min="0" step="any" value={moveForm.unitCost} onChange={e => setMoveForm({ ...moveForm, unitCost: e.target.value })} />
+                </Field>
+                <Field label="Supplier" htmlFor="inv-supplier">
+                  <Input id="inv-supplier" value={moveForm.supplier} onChange={e => setMoveForm({ ...moveForm, supplier: e.target.value })} />
+                </Field>
+                <Field label="Reference (optional)" htmlFor="inv-ref">
+                  <Input id="inv-ref" placeholder="Receipt or delivery number" value={moveForm.reference} onChange={e => setMoveForm({ ...moveForm, reference: e.target.value })} />
+                </Field>
+              </div>
+            )}
+            {moveKind === 'out' && (
+              <Pick label="Reason" value={moveForm.reason} onChange={v => setMoveForm({ ...moveForm, reason: v })} placeholder="Why is it leaving?"
+                options={INVENTORY_OUT_REASONS.map(r => ({ value: r, label: r }))} />
+            )}
+            <Field label={moveKind === 'adjust' ? 'Note (required)' : 'Note (optional)'} htmlFor="inv-note">
+              <Textarea id="inv-note" rows={2} value={moveForm.note} onChange={e => setMoveForm({ ...moveForm, note: e.target.value })} />
+            </Field>
+          </div>
+          <DialogFooter className="shrink-0 gap-2 border-t bg-background px-6 py-4">
+            <Button variant="outline" onClick={() => setMoveKind(null)}>Cancel</Button>
+            <Button onClick={submitMove} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Transfer */}
+      <Dialog open={!!transferForm} onOpenChange={o => !o && setTransferForm(null)}>
+        <DialogContent className="flex max-h-[92dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-12">
+            <DialogTitle>Transfer stock</DialogTitle>
+            <DialogDescription>Move stock from one location to another in one step.</DialogDescription>
+          </DialogHeader>
+          {transferForm && (
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
+              <Pick label="Item" value={transferForm.itemId} onChange={v => setTransferForm({ ...transferForm, itemId: v })} placeholder="Choose an item" options={itemOptions} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Pick label="From" value={transferForm.fromId} onChange={v => setTransferForm({ ...transferForm, fromId: v })} placeholder="Sending location" options={locationOptions} />
+                <Pick label="To" value={transferForm.toId} onChange={v => setTransferForm({ ...transferForm, toId: v })} placeholder="Receiving location" options={locationOptions} />
+              </div>
+              <Pick label="Condition" value={transferForm.condition} onChange={v => setTransferForm({ ...transferForm, condition: v as InventoryCondition })} placeholder="Condition"
+                options={INVENTORY_CONDITIONS.map(c => ({ value: c, label: CONDITION_LABELS[c] }))} />
+              {transferForm.itemId && transferForm.fromId && (
+                <p className="text-sm text-muted-foreground">Available to send in {CONDITION_LABELS[transferForm.condition].toLowerCase()} condition: <span className="font-medium text-foreground">{qty(transferAvailable)} {itemById.get(transferForm.itemId)?.unit}</span></p>
+              )}
+              <Field label="Quantity" htmlFor="inv-tqty">
+                <Input id="inv-tqty" type="number" min="0" step="any" value={transferForm.quantity} onChange={e => setTransferForm({ ...transferForm, quantity: e.target.value })} />
+              </Field>
+              <Field label="Note (optional)" htmlFor="inv-tnote">
+                <Textarea id="inv-tnote" rows={2} value={transferForm.note} onChange={e => setTransferForm({ ...transferForm, note: e.target.value })} />
+              </Field>
+            </div>
+          )}
+          <DialogFooter className="shrink-0 gap-2 border-t bg-background px-6 py-4">
+            <Button variant="outline" onClick={() => setTransferForm(null)}>Cancel</Button>
+            <Button onClick={submitTransfer} disabled={busy}>{busy ? 'Saving…' : 'Transfer'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Item */}
+      <Dialog open={!!itemForm} onOpenChange={o => !o && setItemForm(null)}>
+        <DialogContent className="flex max-h-[92dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-12">
+            <DialogTitle>{itemForm?.id ? 'Edit item' : 'New item'}</DialogTitle>
+            <DialogDescription>Quantities are added afterwards with Check in.</DialogDescription>
+          </DialogHeader>
+          {itemForm && (
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
+              <Field label="Item name" htmlFor="inv-name">
+                <Input id="inv-name" value={itemForm.name} onChange={e => setItemForm({ ...itemForm, name: e.target.value })} />
+              </Field>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Pick label="Category" value={itemForm.category} onChange={v => setItemForm({ ...itemForm, category: v })} placeholder="Category"
+                  options={INVENTORY_CATEGORIES.map(c => ({ value: c, label: c }))} />
+                <Pick label="Unit" value={itemForm.unit} onChange={v => setItemForm({ ...itemForm, unit: v })} placeholder="Unit"
+                  options={INVENTORY_UNITS.map(u => ({ value: u, label: u }))} />
+                <Field label="Warn me when below" htmlFor="inv-reorder">
+                  <Input id="inv-reorder" type="number" min="0" step="any" value={itemForm.reorder_level} onChange={e => setItemForm({ ...itemForm, reorder_level: e.target.value })} />
+                </Field>
+                <Field label="Usual supplier (optional)" htmlFor="inv-isupplier">
+                  <Input id="inv-isupplier" value={itemForm.supplier} onChange={e => setItemForm({ ...itemForm, supplier: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Description (optional)" htmlFor="inv-description">
+                <Textarea id="inv-description" rows={2} placeholder="Size, colour, brand or where it is kept" value={itemForm.description} onChange={e => setItemForm({ ...itemForm, description: e.target.value })} />
+              </Field>
+              <p className="text-xs text-muted-foreground">The warning level is checked at each location separately.</p>
+            </div>
+          )}
+          <DialogFooter className="shrink-0 gap-2 border-t bg-background px-6 py-4">
+            <Button variant="outline" onClick={() => setItemForm(null)}>Cancel</Button>
+            <Button onClick={submitItem} disabled={busy}>{busy ? 'Saving…' : 'Save item'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Condition */}
+      <Dialog open={!!conditionForm} onOpenChange={o => !o && setConditionForm(null)}>
+        <DialogContent className="flex max-h-[92dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-12">
+            <DialogTitle>Change condition</DialogTitle>
+            <DialogDescription>
+              {conditionForm ? `${itemById.get(conditionForm.itemId)?.name ?? ''}: ` : ''}say how many are Neutral or Bad. The rest count as Good and the quantity stays the same.
+            </DialogDescription>
+          </DialogHeader>
+          {conditionForm && (
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
+              <Pick label="Location" value={conditionForm.locationId} placeholder="Choose a location" options={locationOptions}
+                onChange={v => { const c = conditionAt(stock, conditionForm.itemId, v); setConditionForm({ ...conditionForm, locationId: v, neutral: String(c.neutral), bad: String(c.bad) }); }} />
+              {conditionHeld && (
+                <p className="text-sm text-muted-foreground">
+                  Held here: <span className="font-medium text-foreground">{qty(conditionHeld.quantity)}</span> · Good after this change:{' '}
+                  <span className="font-medium text-foreground">{qty(Math.max(conditionHeld.quantity - Number(conditionForm.neutral || 0) - Number(conditionForm.bad || 0), 0))}</span>
+                </p>
+              )}
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Neutral" htmlFor="inv-cneutral">
+                  <Input id="inv-cneutral" type="number" min="0" step="any" value={conditionForm.neutral} onChange={e => setConditionForm({ ...conditionForm, neutral: e.target.value })} />
+                </Field>
+                <Field label="Bad" htmlFor="inv-cbad">
+                  <Input id="inv-cbad" type="number" min="0" step="any" value={conditionForm.bad} onChange={e => setConditionForm({ ...conditionForm, bad: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Note (optional)" htmlFor="inv-cnote">
+                <Textarea id="inv-cnote" rows={2} value={conditionForm.note} onChange={e => setConditionForm({ ...conditionForm, note: e.target.value })} />
+              </Field>
+            </div>
+          )}
+          <DialogFooter className="shrink-0 gap-2 border-t bg-background px-6 py-4">
+            <Button variant="outline" onClick={() => setConditionForm(null)}>Cancel</Button>
+            <Button onClick={submitCondition} disabled={busy}>{busy ? 'Saving…' : 'Save condition'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <InventoryBulkCountDialog open={bulkOpen} onClose={() => setBulkOpen(false)} onSaved={refresh}
+        items={items} stock={stock} locations={activeLocations} defaultLocationId={locationId} staffName={staffName} />
+      <InventoryImportDialog open={importOpen} onClose={() => setImportOpen(false)} onSaved={refresh}
+        items={items} stock={stock} locations={activeLocations} staffName={staffName} />
+
+      {/* Locations */}
+      <Dialog open={locationsOpen} onOpenChange={setLocationsOpen}>
+        <DialogContent className="flex max-h-[92dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-12">
+            <DialogTitle>Manage locations</DialogTitle>
+            <DialogDescription>Each location keeps its own stock. A location can be retired once it holds no stock.</DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
+          <div className="space-y-2">
+            {locations.map(l => (
+              <div key={l.id} className="flex items-center justify-between rounded-md border p-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{l.name}</span>
+                  {!l.is_active && <Badge variant="secondary">Retired</Badge>}
+                </div>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+                    const name = window.prompt('New name for this location', l.name)?.trim();
+                    if (name && name !== l.name) void run(() => inventoryService.saveLocation({ id: l.id, name }), 'Location renamed', () => undefined);
+                  }}>Rename</Button>
+                  <Button size="sm" variant="ghost" disabled={busy}
+                    onClick={() => void run(() => inventoryService.setLocationActive(l.id, !l.is_active), l.is_active ? 'Location retired' : 'Location restored',
+                      () => { if (l.is_active && location === l.id) setLocation(ALL); })}>
+                    {l.is_active ? 'Retire' : 'Restore'}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <Field label="Add a location" htmlFor="inv-newloc">
+                <Input id="inv-newloc" placeholder="e.g. Tigoni store" value={newLocation} onChange={e => setNewLocation(e.target.value)} />
+              </Field>
+            </div>
+            <Button disabled={busy || !newLocation.trim()}
+              onClick={() => void run(() => inventoryService.saveLocation({ name: newLocation }), 'Location added', () => setNewLocation(''))}>
+              Add
+            </Button>
+          </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default InventoryManagement;

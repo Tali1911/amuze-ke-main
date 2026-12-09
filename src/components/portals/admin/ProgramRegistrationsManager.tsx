@@ -24,6 +24,7 @@ import {
 import { exportService } from '@/services/exportService';
 import { eventBookingSummary, eventProgramFromTab } from '@/utils/eventBookingDetails';
 import TeamBuildingBookingPanel from './TeamBuildingBookingPanel';
+import PartyBookingPanel from './PartyBookingPanel';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export const ProgramRegistrationsManager = () => {
@@ -79,7 +80,7 @@ export const ProgramRegistrationsManager = () => {
   const handleUpdateStatus = async (id: string, status: string, service: any) => {
     try {
       // A Team Building booking set to paid by staff must also read as paid to Accounts.
-      const paidTeamBooking = activeTab === 'team-building' && status === 'paid';
+      const paidTeamBooking = (activeTab === 'team-building' || activeTab === 'parties') && status === 'paid';
       await service.update(id, paidTeamBooking ? { status, payment_status: 'paid', paid_at: new Date().toISOString() } : { status });
       toast.success('Status updated successfully');
       loadRegistrations();
@@ -254,6 +255,16 @@ export const ProgramRegistrationsManager = () => {
           </div>
         )}
 
+        {activeTab === 'parties' && (
+          <PartyBookingPanel
+            registration={registration}
+            onChanged={() => {
+              loadRegistrations();
+              setSelectedRegistration(null);
+            }}
+          />
+        )}
+
         {activeTab === 'team-building' && (
           <TeamBuildingBookingPanel
             registration={registration}
@@ -342,8 +353,8 @@ export const ProgramRegistrationsManager = () => {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {activeTab === 'team-building' && <SelectItem value="enquiry">Enquiry</SelectItem>}
-                {activeTab === 'team-building' && <SelectItem value="paid">Paid</SelectItem>}
+                {(activeTab === 'team-building' || activeTab === 'parties') && <SelectItem value="enquiry">Enquiry</SelectItem>}
+                {(activeTab === 'team-building' || activeTab === 'parties') && <SelectItem value="paid">Paid</SelectItem>}
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="confirmed">Confirmed</SelectItem>
                 <SelectItem value="cancelled">Cancelled</SelectItem>

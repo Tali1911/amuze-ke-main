@@ -42,7 +42,10 @@ export const teamBuildingLockService = {
   async list(): Promise<TeamBuildingLock[]> {
     const { data, error } = await table().select('*').order('event_date', { ascending: true });
     if (error) throw error;
-    return (data || []) as TeamBuildingLock[];
+    // Parties share this table; rows saved before the programme column existed are Team Building locks.
+    return ((data || []) as Array<TeamBuildingLock & { program?: string }>).filter(
+      (row) => !row.program || row.program === 'team-building',
+    );
   },
 
   async findForRegistration(registrationId: string): Promise<TeamBuildingLock | null> {

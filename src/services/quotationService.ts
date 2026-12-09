@@ -4,6 +4,8 @@ import { CampRegistration, CampChild } from '@/types/campRegistration';
 import { InvoiceWithItems, InvoiceItem } from './invoiceService';
 import { TeamBuildingRow, teamBuildingDocument, teamBuildingSummary } from '@/utils/teamBuilding';
 import { TeamBuildingPricing } from '@/utils/teamBuildingPricing';
+import { PartyRow, partyDocument, partySummary } from '@/utils/parties';
+import { PartiesPricing } from '@/utils/partiesPricing';
 
 const fromDb = (row: any): CampRegistration => ({
   ...row,
@@ -153,6 +155,51 @@ export const quotationService = {
       updated_at: String(row.updated_at || created.toISOString()),
       registration_id: row.id,
       registration_type: 'team-building',
+      items,
+    };
+  },
+
+  /** Party bookings that are still quotations: enquiries not yet paid or cancelled. */
+  async listPartyEnquiries(): Promise<PartyRow[]> {
+    const { data, error } = await (supabase as any)
+      .from('parties_registrations')
+      .select('*')
+      .in('status', ['enquiry', 'pending'])
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return (data || []) as PartyRow[];
+  },
+
+  /** A party booking in the shape the quotation PDF and email helpers already use. */
+  buildPartyInvoiceShape(row: PartyRow, pricing?: PartiesPricing): InvoiceWithItems {
+    const doc = partyDocument(row, pricing);
+    const summary = partySummary(row, pricing);
+    const created = row.created_at ? new Date(String(row.created_at)) : new Date();
+    const validUntil = new Date(created);
+    validUntil.setDate(validUntil.getDate() + 14);
+    const items: InvoiceItem[] = doc.lines.map((line) => ({ ...line, discount_percent: 0, discount_amount: 0 }));
+
+    return {
+      id: row.id || '',
+      invoice_number: summary.quoteNumber || `PTQ-${String(row.id || '').slice(0, 8).toUpperCase()}`,
+      customer_name: summary.parentName !== 'Not provided' ? summary.parentName : String(row.email || 'Party client'),
+      customer_email: String(row.email || ''),
+      program_name: 'Birthday Party',
+      amount: doc.total,
+      tax_amount: 0,
+      total_amount: doc.total,
+      subtotal: doc.total,
+      discount_percent: 0,
+      discount_amount: 0,
+      due_date: validUntil.toISOString().split('T')[0],
+      status: 'draft',
+      payment_terms: 'Quote valid for 14 days',
+      notes: `${doc.notes} This is a quotation: the party time is reserved only once payment is received.`.trim(),
+      created_at: created.toISOString(),
+      updated_at: String(row.updated_at || created.toISOString()),
+      registration_id: row.id,
+      registration_type: 'parties',
       items,
     };
   },

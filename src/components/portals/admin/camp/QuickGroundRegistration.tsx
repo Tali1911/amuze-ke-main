@@ -31,6 +31,7 @@ import { supabase } from '@/integrations/supabase/client';
 const childSchema = z.object({
   childName: z.string().min(2, 'Name required'),
   ageRange: z.string().min(1, 'Age required'),
+  adultJoining: z.boolean().optional(),
   price: z.number().min(0)
 });
 
@@ -130,7 +131,11 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
     ? SESSIONS_LITTLE_EXPLORERS
     : selectedLocation === 'Ngong Sanctuary' ? SESSIONS_NGONG : SESSIONS_KARURA;
   const sessionPrice = availableSessions.find(s => s.value === sessionType)?.price || 0;
-  const totalAmount = children.length * sessionPrice;
+  // Weekend Tamasha: an adult may join a child on archery, painting or trampoline only.
+  const adultPrice = campType === TAMASHA_CAMP_TYPE
+    ? (availableSessions.find(s => s.value === sessionType) as { adultPrice?: number } | undefined)?.adultPrice || 0 : 0;
+  const childAmount = (child?: { adultJoining?: boolean }) => sessionPrice + (adultPrice > 0 && child?.adultJoining ? adultPrice : 0);
+  const totalAmount = children.reduce((sum, child) => sum + childAmount(child), 0);
   const balanceDue = totalAmount - amountPaid;
   useEffect(() => {
     if (!availableSessions.some(session => session.value === sessionType)) {
@@ -213,9 +218,10 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
             selectedSessionRates: { [getKenyaToday()]: sessionPrice },
           } : {}),
           price: sessionPrice,
-          // Weekend Tamasha keeps the chosen activity and its price for the day.
+          // Weekend Tamasha keeps the chosen activity, any adult joining and the price for the day.
           ...(data.campType === TAMASHA_CAMP_TYPE
-            ? buildTamashaChildBooking({ [getKenyaToday()]: [data.sessionType] }, tamashaConfig.options) : {}),
+            ? buildTamashaChildBooking({ [getKenyaToday()]: [data.sessionType] }, tamashaConfig.options,
+              child.adultJoining ? { [getKenyaToday()]: [data.sessionType] } : {}) : {}),
         })),
         total_amount: totalAmount,
         payment_status: paymentStatus,
@@ -296,7 +302,7 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
                     selectedSessions: { [getKenyaToday()]: data.sessionType },
                     selectedActivities: child.selectedActivities,
                     selectedSessionSlots: child.selectedSessionSlots,
-                    price: sessionPrice,
+                    price: Number(child.price) || sessionPrice,
                   })),
                 },
                 invoiceDetails: {
@@ -328,7 +334,6 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
 
         // For unpaid/partial: also ensure action items exist with correct amounts (in case trigger didn't fire or has stale data)
         if (paymentStatus !== 'paid') {
-          const perChildAmount = Math.round(totalAmount / data.children.length);
           const perChildPaid = Math.round(amountPaid / data.children.length);
           for (const child of data.children) {
             try {
@@ -338,7 +343,7 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
                 data.parentName,
                 data.email,
                 data.phone,
-                perChildAmount,
+                childAmount(child),
                 perChildPaid,
                 data.campType,
                 selectedLocation
@@ -478,7 +483,7 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
         </div>
 
         {fields.map((field, index) => (
-          <div key={field.id} className="flex gap-2 items-start">
+          <div key={field.id} className="flex flex-wrap gap-2 items-start">
             <div className="flex-1">
               <Input {...register(`children.${index}.childName`)} placeholder="Child's name" />
             </div>
@@ -490,6 +495,16 @@ export const QuickGroundRegistration: React.FC<QuickGroundRegistrationProps> = (
                 ))}
               </SelectContent>
             </Select>
+            {adultPrice > 0 && (
+              <div className="flex items-center gap-2 h-10">
+                <Checkbox
+                  id={`quick-adult-${index}`}
+                  checked={!!children[index]?.adultJoining}
+                  onCheckedChange={(checked) => setValue(`children.${index}.adultJoining`, checked === true)}
+                />
+                <Label htmlFor={`quick-adult-${index}`} className="text-xs font-normal whitespace-nowrap">Adult joining (+KES {adultPrice})</Label>
+              </div>
+            )}
             {fields.length > 1 && (
               <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)}>
                 <X className="h-4 w-4" />

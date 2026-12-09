@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useClientAuth } from "@/hooks/useClientAuth";
 import SignUpBenefitsDialog from "@/components/SignUpBenefitsDialog";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
@@ -13,8 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { PartyPopper, Gift, ArrowLeft, Plus, Trash2, TreePine, Home, Moon, CheckCircle } from "lucide-react";
+import { PartyPopper, ArrowLeft, Plus, Trash2, TreePine, Home, Moon, CheckCircle, Download } from "lucide-react";
 import { Link } from "react-router-dom";
 import birthdayImage from "@/assets/birthday.jpg";
 import campingImage from "@/assets/camping.jpg";
@@ -26,16 +27,18 @@ import { leadsService } from "@/services/leadsService";
 import { performSecurityChecks, recordSubmission } from "@/services/formSecurityService";
 import { usePartiesPageConfig } from "@/hooks/usePartiesPageConfig";
 import DynamicMedia from "@/components/content/DynamicMedia";
+import PartiesInformation from "./PartiesInformation";
+import SEOHead from "@/components/SEOHead";
+import { partiesLockService } from "@/services/partiesLockService";
+import { parseLocalDate } from "@/utils/dateUtils";
+import { partyAgeBand, partyPackagesFor, partyPackageLabel, partyVenue, estimateParty, partyRuleErrors, partySlotsOverlap, partyUsd, dateKey, formatKes, generatePartyQuoteNumber, PartiesPricing, partyDocument } from "@/utils/parties";
 import RegistrationPageSkeleton from "@/components/skeletons/RegistrationPageSkeleton";
 import {
   CUSTOM_LOCATION_MAX,
   OTHER_LOCATION,
-  OTHER_LOCATION_LABEL,
-  PARTY_LOCATIONS,
   customLocationError,
   locationDisplay,
   normalizeCustomLocation,
-  partyHeadcountError,
 } from "@/utils/eventBookingDetails";
 
 const childSchema = z.object({
@@ -44,118 +47,54 @@ const childSchema = z.object({
   specialNeeds: z.string().max(500).optional(),
 });
 
-const partiesSchema = z
-  .object({
-  occasion: z.enum(["birthday", "anniversary", "reunion", "other"]),
-  parentName: z.string().min(1, "Parent/Organizer name is required").max(100),
-  children: z.array(childSchema).min(1, "At least one child is required"),
-  guestsNumber: z
-    .string()
-    .superRefine((value, ctx) => {
-      const message = partyHeadcountError(value);
-      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-    }),
-  packageType: z.enum(["half-day", "full-day"]),
-  eventTiming: z.enum(["day", "night", "both"], { required_error: "Event timing is required" }),
+const buildPartySchema = (pricing: PartiesPricing) => z.object({
+  occasion: z.enum(["birthday", "anniversary", "reunion", "other"]).optional(),
+  parentName: z.string().trim().min(1, "Organizer name is required").max(100),
+  children: z.array(childSchema).min(1, "At least one birthday child is required"),
+  childrenCount: z.string().regex(/^[1-9]\d{0,4}$/, "Enter a whole number of children, at least 1"),
+  adultsBilled: z.string().regex(/^\d{0,5}$/, "Enter a whole number of adults").default(""),
+  packageType: z.enum(["little-explorers", "pick-and-play", "amuse-party", "ultimate-celebration"]),
+  eventTiming: z.enum(["day", "night", "both"]).default("day"),
   eventDate: z.date({ required_error: "Event date is required" }),
-  startTime: z
-    .string()
-    .min(1, "Start time is required")
-    .regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Invalid time format"),
-  endTime: z
-    .string()
-    .min(1, "End time is required")
-    .regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Invalid time format"),
-  location: z.enum(["karura-f", "tigoni", "other"], { required_error: "Please select a location" }),
+  startTime: z.string().min(1, "Start time is required"),
+  endTime: z.string().min(1, "End time is required"),
+  location: z.enum(["karura-f", "ngong", "tigoni", "other", "overnight"]),
   customLocation: z.string().max(CUSTOM_LOCATION_MAX).optional(),
-  decor: z.boolean().default(false),
-  catering: z.boolean().default(false),
-  photography: z.boolean().default(false),
-  activities: z.boolean().default(false),
-  email: z.string().email("Invalid email address"),
+  extras: z.array(z.string()).default([]),
+  email: z.string().email("Invalid email address").max(255),
   phone: z.string().min(1, "Phone number is required").max(20),
-  consent: z.boolean().default(false),
-  participationConsent: z.literal(true, {
-    errorMap: () => ({ message: "You must read and accept the participation form" }),
-  }),
-  })
-  .superRefine((data, ctx) => {
-    const message = customLocationError(data.location, data.customLocation);
-    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["customLocation"] });
-  });
-
-type PartiesFormData = z.infer<typeof partiesSchema>;
-
-interface PartyOption {
-  id: string;
-  title: string;
-  icon: React.ReactNode;
-  image: string;
-  shortDescription: string;
-  fullDescription: string;
-  features: string[];
-  idealFor: string;
-  note?: string;
-}
-
-const partyOptions: PartyOption[] = [
-  {
-    id: "karura-forest",
-    title: "Come to Karura Forest",
-    icon: <TreePine className="w-6 h-6" />,
-    image: adventureImage,
-    shortDescription: "Bring your child to Karura, where most of our outdoor adventures happens!",
-    fullDescription:
-      "Bring your child to Karura, where most of our outdoor adventures happens! Here, your child and their friends will enjoy adventure activities, bushcraft, creative outdoor play, and more—all in a safe, supervised environment with trained facilitators.",
-    features: [
-      "Adventure activities like obstacle courses, rope course, nature scavenger hunts",
-      "Bushcraft and creative outdoor play",
-      "Safe, supervised fun with trained facilitators",
-      "Custom themes and setups to make the day extra special",
-    ],
-    idealFor: "Perfect for children of all ages who love nature, movement, and exploration.",
-    note: "In line with forest guidelines, no single-use plastics are allowed, and our team will help handle all forest logistics on your behalf—so you can relax and enjoy the celebration.",
-  },
-  {
-    id: "we-come-to-you",
-    title: "We Come to You",
-    icon: <Home className="w-6 h-6" />,
-    image: birthdayImage,
-    shortDescription: "No need to travel—we can bring the adventure to your chosen location!",
-    fullDescription:
-      "No need to travel—we can bring the adventure to your chosen location! Our team sets up fun, engaging, and safe outdoor activities wherever you are, with full facilitation and equipment provided for stress-free planning.",
-    features: [
-      "Our team sets up fun, engaging, and safe outdoor activities wherever you are",
-      "Ideal for home gardens, schools, or community spaces",
-      "Activities can be customized for your child's age, interests, and group size",
-      "Full facilitation and equipment provided, so you can enjoy stress-free planning",
-    ],
-    idealFor: "Perfect for families looking for outdoor birthday parties without leaving home.",
-  },
-  {
-    id: "overnight-camping",
-    title: "Overnight Camping (Preteens & Teens)",
-    icon: <Moon className="w-6 h-6" />,
-    image: campingImage,
-    shortDescription: "Take your child's birthday to the next level with an immersive overnight adventure.",
-    fullDescription:
-      "Take your child's birthday to the next level with an immersive overnight adventure. We offer flexible locations: you can host a backyard camping party at your home, use a shared clubhouse or school compound, or venture into nature for a full wilderness experience.",
-    features: [
-      "Sleep in spacious tents and enjoy hands-on adventure activities like archery, orienteering, and bushcraft",
-      "Bond with friends through night activities, campfire stories, and outdoor movie nights under the stars",
-      "Build life skills including independence, teamwork, resilience, and problem-solving while having the time of their lives",
-    ],
-    idealFor:
-      "Perfect for preteens and teenagers seeking a memorable, adventurous birthday celebration beyond the ordinary.",
-  },
-];
+  consent: z.literal(true, { errorMap: () => ({ message: "Please accept the terms and conditions" }) }),
+  participationConsent: z.literal(true, { errorMap: () => ({ message: "You must read and accept the participation form" }) }),
+}).superRefine((data, ctx) => {
+  const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+  const venueError = customLocationError(data.location, data.customLocation);
+  if (venueError) issue("customLocation", venueError);
+  const band = partyAgeBand(dateKey(data.children[0].dateOfBirth), dateKey(data.eventDate));
+  if (!band) issue("children", "The birthday child's date of birth must be before the party date");
+  if (dateKey(data.eventDate) < dateKey(new Date())) issue("eventDate", "Choose today or a future date");
+  const rules = partyRuleErrors({ venue: data.location, package: data.packageType, childrenCount: data.childrenCount, adultsBilled: data.adultsBilled, ageBand: band, extras: data.extras, startTime: data.startTime, endTime: data.endTime }, pricing);
+  Object.entries(rules).forEach(([key, message]) => issue(key === "package" ? "packageType" : key === "time" ? "endTime" : key, message));
+  if (data.location === "karura-f" && data.eventTiming !== "day") issue("eventTiming", "Karura is for day parties only; overnights never run at Karura");
+});
+type PartiesFormData = z.infer<ReturnType<typeof buildPartySchema>>;
+interface BookingResult { kind: "enquiry" | "paid" | "conflict" | "payment-issue"; quoteNumber: string; message?: string; qrCodeDataUrl?: string; row: Record<string, unknown>; }
+const PAGE_URL = "https://amusekenya.co.ke/group-activities/parties";
 
 const PartiesProgram = () => {
   const { isSignedIn, isLoading: authLoading, profile: clientProfile } = useClientAuth();
   const [showBenefitsDialog, setShowBenefitsDialog] = useState(false);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
-  const [selectedPartyOption, setSelectedPartyOption] = useState<PartyOption | null>(null);
+  const [selectedPartyOption, setSelectedPartyOption] = useState<(typeof partyOptions)[number] | null>(null);
   const { config: cmsConfig, isLoading, refresh } = usePartiesPageConfig();
+
+  const pricing = cmsConfig?.pricing;
+  const schema = useMemo(() => pricing ? buildPartySchema(pricing) : null, [pricing]);
+  const submitActionRef = useRef<"book" | "pay">("book");
+  const [result, setResult] = useState<BookingResult | null>(null);
+  const partyOptions = (cmsConfig?.partyOptions || []).map((o, i) => ({ ...o,
+    image: [adventureImage, birthdayImage, campingImage][i] || birthdayImage,
+    icon: i === 0 ? <TreePine className="w-6 h-6" /> : i === 1 ? <Home className="w-6 h-6" /> : <Moon className="w-6 h-6" />,
+  }));
 
   // Listen for CMS updates
   useEffect(() => {
@@ -168,19 +107,17 @@ const PartiesProgram = () => {
     register,
     handleSubmit,
     setValue,
+    setError,
     control,
     watch,
     reset,
     formState: { errors, isSubmitting, isSubmitted },
   } = useForm<PartiesFormData>({
-    resolver: zodResolver(partiesSchema),
+    resolver: (values, context, options) => schema ? zodResolver(schema)(values, context, options) : { values: {}, errors: {} },
     defaultValues: {
       children: [{ childName: "", dateOfBirth: undefined, specialNeeds: "" }],
-      decor: false,
-      catering: false,
-      photography: false,
-      activities: false,
-      consent: false,
+      occasion: "birthday", childrenCount: "", adultsBilled: "", extras: [], eventTiming: "day",
+      consent: undefined,
     },
   });
 
@@ -193,7 +130,32 @@ const PartiesProgram = () => {
     name: "children",
   });
 
-  const consent = watch("consent");
+  const eventDate = watch("eventDate");
+  const born = watch("children.0.dateOfBirth");
+  const selectedPackage = watch("packageType");
+  const selectedExtras = watch("extras") || [];
+  const ageBand = born && eventDate ? partyAgeBand(dateKey(born), dateKey(eventDate)) : null;
+  const packageOptions = pricing ? partyPackagesFor(pricing, ageBand) : [];
+  const estimate = pricing ? estimateParty({ venue: watch("location"), package: selectedPackage, childrenCount: watch("childrenCount"), adultsBilled: watch("adultsBilled"), extras: selectedExtras, ageBand }, pricing) : null;
+  const { data: takenSlots = [], refetch: refetchSlots } = useQuery({
+    queryKey: ["party-taken-slots", watch("location") || ""],
+    queryFn: () => partiesLockService.getTakenSlots(watch("location")), enabled: !!watch("location"), staleTime: 30000,
+  });
+  const fullDays = useMemo(() => [...new Set(takenSlots.filter((s) => s.dayFull).map((s) => s.day))], [takenSlots]);
+  const daySlots = eventDate ? takenSlots.filter((s) => s.day === dateKey(eventDate)) : [];
+  const timeConflict = daySlots.some((s) => s.dayFull || partySlotsOverlap(s, { start: watch("startTime"), end: watch("endTime") }));
+  useEffect(() => {
+    if (selectedPackage && ageBand && pricing && !partyPackagesFor(pricing, ageBand).some((p) => p.key === selectedPackage)) {
+      setValue("packageType", undefined as unknown as PartiesFormData["packageType"]);
+      toast.info("The age band changed. Please choose a suitable package.");
+    }
+  }, [ageBand, pricing, selectedPackage, setValue]);
+  useEffect(() => {
+    if (eventDate && fullDays.includes(dateKey(eventDate))) {
+      setValue("eventDate", undefined as unknown as Date);
+      toast.info("That day is full at this venue. Please choose another date.");
+    }
+  }, [eventDate, fullDays, setValue]);
   const selectedLocation = watch("location");
   // Shown as soon as a submit is attempted, alongside the other field messages.
   const venueError =
@@ -234,79 +196,97 @@ const PartiesProgram = () => {
   }, [clientProfile, isSignedIn, setValue]);
 
   const onSubmit = async (data: PartiesFormData) => {
-    // Security checks: prevent duplicates and rate limiting
+    if (!pricing) return;
     const securityCheck = await performSecurityChecks(data, "parties");
-    if (!securityCheck.allowed) {
-      toast.error(securityCheck.message || "Submission blocked. Please try again later.");
-      return;
-    }
-
+    if (!securityCheck.allowed) return void toast.error(securityCheck.message || "Submission blocked. Please try again later.");
+    const unavailable = () => { setError("endTime", { message: "This time is no longer available. Choose another time or date." }); refetchSlots(); };
     try {
-      const { partiesService } = await import("@/services/programRegistrationService");
-      const registration = await partiesService.create(data);
-      const venue = locationDisplay(
-        { location: data.location, custom_location: normalizeCustomLocation(data.location, data.customLocation) },
-        "parties",
-      );
-
-      await leadsService.createLead({
-        full_name: data.parentName,
-        email: data.email,
-        phone: data.phone,
-        program_type: "parties",
-        program_name: data.occasion,
-        form_data: data,
-        source: "website_registration",
-      });
-
+      const fresh = await partiesLockService.getTakenSlots(data.location);
+      if (fresh.some((s) => s.day === dateKey(data.eventDate) && (s.dayFull || partySlotsOverlap(s, { start: data.startTime, end: data.endTime })))) return unavailable();
+      const id = crypto.randomUUID();
+      const quoteNumber = generatePartyQuoteNumber();
+      const qrCode = JSON.stringify({ type: "party_booking", id, quote: quoteNumber });
+      const venue = locationDisplay({ location: data.location, custom_location: normalizeCustomLocation(data.location, data.customLocation) }, "parties");
+      const venueLabel = venue.isClientVenue ? venue.label : partyVenue(pricing, data.location)?.label || venue.label;
+      const band = partyAgeBand(dateKey(data.children[0].dateOfBirth), dateKey(data.eventDate));
+      const quote = estimateParty({ venue: data.location, package: data.packageType, childrenCount: data.childrenCount, adultsBilled: data.adultsBilled, extras: data.extras, ageBand: band }, pricing);
+      const { partiesService, PARTY_SLOT_UNAVAILABLE } = await import("@/services/programRegistrationService");
+      let saved: Awaited<ReturnType<typeof partiesService.create>>;
+      try { saved = await partiesService.create({ ...data, id, venueLabel, quoteNumber, qrCode, estimatedTotal: quote.calculatedTotal }); }
+      catch (e) { if ((e as { code?: string })?.code === PARTY_SLOT_UNAVAILABLE) return unavailable(); throw e; }
+      const row = { ...saved, created_at: new Date().toISOString() };
       const { supabase } = await import("@/integrations/supabase/client");
-      await supabase.functions.invoke("send-confirmation-email", {
-        body: {
-          email: data.email,
-          programType: "parties",
-          registrationDetails: {
-            parentName: data.parentName,
-            occasion: data.occasion,
-            packageType: data.packageType,
-            eventTiming: data.eventTiming,
-            guestsNumber: data.guestsNumber,
-            expectedPeople: data.guestsNumber,
-            location: venue.label,
-            clientVenue: venue.isClientVenue ? venue.label : undefined,
-            eventDate: data.eventDate,
-            startTime: data.startTime,
-            endTime: data.endTime,
-            registrationId: registration && "id" in registration ? registration.id : undefined,
+      const doc = partyDocument(row, pricing);
+      try { await leadsService.createLead({ full_name: data.parentName, email: data.email, phone: data.phone, program_type: "parties", program_name: data.packageType, form_data: { ...data, quoteNumber }, source: "website_registration" }); }
+      catch (e) { console.error("Party lead capture failed", e); }
+      const sendQuotation = async () => {
+        try {
+          const { error } = await supabase.functions.invoke("send-confirmation-email", { body: {
+            email: data.email, programType: "parties", registrationDetails: {
+              registrationId: id, parentName: data.parentName, packageType: data.packageType, packageLabel: partyPackageLabel(pricing.packages.find((p) => p.key === data.packageType) || pricing.packages[0], band),
+              children: row.children, childrenCount: data.childrenCount, adultsBilled: data.adultsBilled,
+              occasion: data.occasion, location: venueLabel, clientVenue: venue.isClientVenue ? venueLabel : undefined,
+              eventDate: dateKey(data.eventDate), startTime: data.startTime, endTime: data.endTime,
+              extras: data.extras, estimatedTotal: quote.calculatedTotal, quoted: quote.quoted, quoteNumber,
+            },
+          }});
+          if (error) throw error;
+          return true;
+        } catch (e) { console.error("Party quotation email failed", e); return false; }
+      };
+      // Keep the saved booking if secondary duplicate-prevention or email work fails.
+      try { await recordSubmission(data, "parties"); } catch (e) { console.error("Submission tracking failed", e); }
+      const finish = (next: BookingResult) => { setResult(next); reset(); refetchSlots(); };
+      const unpaid = async (message?: string) => {
+        const sent = await sendQuotation();
+        finish({ kind: "enquiry", quoteNumber, row, message: sent ? message : "Your booking is saved, but we could not send the quotation email. Download it below or contact us." });
+      };
+      if (submitActionRef.current !== "pay" || !quote.payable || saved.legacy) return await unpaid();
+      try {
+        const { openPaystackCheckout, generatePaystackReference } = await import("@/lib/paystack");
+        if (quote.calculatedTotal === null) return await unpaid();
+        await openPaystackCheckout({ email: data.email, amountKES: quote.calculatedTotal, reference: generatePaystackReference("AMP"),
+          metadata: { registrationId: id, registrationType: "parties", quoteNumber, programName: "Birthday Party" },
+          onSuccess: async (reference) => {
+            try {
+              const { data: verified, error } = await supabase.functions.invoke("parties-payment", { body: { reference, registrationId: id } });
+              if (error) {
+                const context = (error as { context?: Response }).context;
+                const details = context ? await context.text() : error.message;
+                throw new Error(details);
+              }
+              if (!verified?.success || !verified?.paid) throw new Error(verified?.error || "Payment could not be verified");
+              if (verified.conflict) return finish({ kind: "conflict", quoteNumber, row, message: verified.message });
+              const { qrCodeService } = await import("@/services/qrCodeService");
+              const qrCodeDataUrl = await qrCodeService.generateQRCode(qrCode).catch(() => undefined);
+              finish({ kind: "paid", quoteNumber, row, qrCodeDataUrl, message: verified.locked === false ? "Payment received. Our team will confirm your venue and time; your slot has not been automatically reserved." : undefined });
+            } catch (e) { finish({ kind: "payment-issue", quoteNumber, row, message: `${e instanceof Error ? e.message : "Payment not yet confirmed"}. Payment reference: ${reference}` }); }
           },
-        },
-      });
-
-      toast.success(
-        cmsConfig?.formConfig?.messages?.successMessage ||
-          "Party booking submitted successfully! Check your email for confirmation.",
-      );
-
-      // Record successful submission for duplicate prevention
-      await recordSubmission(data, "parties");
-
-      reset();
-    } catch (error: any) {
-      console.error("Registration error:", error);
-      console.error("Error details:", error?.message, error?.details, error?.hint);
-      toast.error(
-        cmsConfig?.formConfig?.messages?.errorMessage ||
-          error?.message ||
-          "Failed to submit booking. Please try again.",
-      );
-    }
+          onClose: () => { void unpaid("Payment was not completed. Your booking request is saved, but your time is not reserved."); },
+        });
+      } catch (e) { console.error("Party checkout failed", e); await unpaid("Online payment could not be started. Your request is saved and your time is not reserved."); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save the booking. Please try again."); }
+  };
+  const downloadQuotation = async () => {
+    if (!result || !pricing) return;
+    const [{ quotationService }, { invoiceService }] = await Promise.all([import("@/services/quotationService"), import("@/services/invoiceService")]);
+    invoiceService.downloadPDF(quotationService.buildPartyInvoiceShape(result.row, pricing), "quotation");
   };
 
-  if (isLoading) {
+  if (isLoading || !cmsConfig || !pricing) {
     return <RegistrationPageSkeleton />;
   }
 
+  const content = cmsConfig.content;
+  const structuredData = { "@context": "https://schema.org", "@graph": [
+    { "@type": "Service", name: content.heading, url: PAGE_URL, serviceType: "Children's birthday parties", description: cmsConfig.metaDescription,
+      provider: { "@type": "Organization", name: "Amuse", url: "https://amusekenya.co.ke" }, areaServed: { "@type": "City", name: "Nairobi, Kenya" },
+      offers: pricing.packages.flatMap((p) => p.rates.map((rate, i) => ({ "@type": "Offer", name: `${p.label}: ${i === 0 ? `up to ${pricing.tierLimits[0]}` : i === 1 ? `${pricing.tierLimits[0] + 1}–${pricing.tierLimits[1]}` : `${pricing.tierLimits[1] + 1}+`} children`, price: rate, priceCurrency: "KES", priceSpecification: { "@type": "UnitPriceSpecification", price: rate, priceCurrency: "KES", unitText: "per child" } }))) },
+    ...(content.faqs.length ? [{ "@type": "FAQPage", mainEntity: content.faqs.map((f) => ({ "@type": "Question", name: f.question, acceptedAnswer: { "@type": "Answer", text: f.answer } })) }] : []),
+  ] };
   return (
     <div className="bg-background">
+      <SEOHead title={cmsConfig.metaTitle} description={cmsConfig.metaDescription} keywords={cmsConfig.keywords} canonical={PAGE_URL} structuredData={structuredData} />
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8">
           <Link
@@ -325,106 +305,23 @@ const PartiesProgram = () => {
               <PartyPopper className="w-8 h-8 text-primary" />
             </div>
             <div>
-              <h1 className="text-4xl md:text-5xl font-bold text-primary">{cmsConfig?.title || "Parties"}</h1>
+              <h1 className="text-4xl md:text-5xl font-bold text-primary">{content.heading}</h1>
               <p className="text-lg text-muted-foreground">
-                {cmsConfig?.subtitle || "Celebrate Outdoors, Make Memories Forever"}
+                {content.tagline}
               </p>
             </div>
           </div>
           <p className="text-xl text-muted-foreground leading-relaxed max-w-4xl">
-            {cmsConfig?.description ||
-              "We turn birthdays into memorable adventures! Whether your child loves exploring forests, challenging themselves with fun activities, or enjoying magical nights under the stars, we've got the perfect birthday experience."}
+            {content.quickAnswer}
           </p>
         </div>
 
         {/* Two Column Layout */}
         <div className="grid lg:grid-cols-2 gap-12 items-start">
-          {/* Left Column - Information */}
-          <div className="space-y-8">
-            {/* Featured Image */}
-            <div className="relative h-80 rounded-2xl overflow-hidden">
-              <DynamicMedia
-                mediaType="photo"
-                mediaUrl={cmsConfig?.featuredMediaUrl || birthdayImage}
-                fallbackImage={birthdayImage}
-                altText="Party celebrations"
-                className="w-full h-full object-cover"
-                isLoading={isLoading}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
-            </div>
-
-            {/* Party Options */}
-            <div>
-              <h2 className="text-xl font-bold text-primary mb-4">
-                Choose the birthday party that fits your child and your family's style:
-              </h2>
-              <p className="text-muted-foreground mb-4">Click on any option to learn more about what's included.</p>
-
-              <div className="space-y-4">
-                {partyOptions.map((option) => (
-                  <Card
-                    key={option.id}
-                    className="cursor-pointer hover:shadow-lg transition-all hover:border-primary/50 overflow-hidden"
-                    onClick={() => setSelectedPartyOption(option)}
-                  >
-                    <div className="flex gap-4 p-4">
-                      <div className="w-24 h-24 rounded-lg overflow-hidden shrink-0">
-                        <img src={option.image} alt={option.title} className="w-full h-full object-cover" />
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-2">
-                          <div className="bg-primary/10 rounded-full p-1.5 text-primary">{option.icon}</div>
-                          <h3 className="font-bold">{option.title}</h3>
-                        </div>
-                        <p className="text-sm text-muted-foreground mb-2">{option.shortDescription}</p>
-                        <Button variant="link" className="p-0 h-auto text-primary text-sm">
-                          Learn More →
-                        </Button>
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            </div>
-
-            {/* What's Included */}
-            <Card className="p-6 bg-accent/50">
-              <h4 className="text-lg font-semibold mb-3 flex items-center gap-2">
-                <Gift className="w-5 h-5 text-primary" />
-                Standard Package Includes
-              </h4>
-              <ul className="space-y-2 text-muted-foreground">
-                <li className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  Dedicated party area
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  Outdoor adventure activities
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  Party games and entertainment
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  Professional event coordination
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  Safety equipment and supervision
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  Basic decorations setup
-                </li>
-              </ul>
-            </Card>
-          </div>
+          <PartiesInformation config={cmsConfig} onChooseOption={(i) => setSelectedPartyOption(partyOptions[i])} />
 
           {/* Right Column - Booking Form */}
-          <Card className="p-8 sticky top-8">
+          <Card className="p-8 sticky top-8 min-w-0">
             <h3 className="text-2xl font-bold text-primary mb-6">
               {cmsConfig?.formConfig?.formTitle || "Book Your Party"}
             </h3>
@@ -444,12 +341,12 @@ const PartiesProgram = () => {
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
               <div>
                 <Label className="text-base font-medium">
-                  {cmsConfig?.formConfig?.fields?.occasion?.label || "Occasion"} *
+                  Occasion (optional)
                 </Label>
-                <Select onValueChange={(value) => setValue("occasion", value as any)}>
+                <Select value={watch("occasion") || "birthday"} onValueChange={(value) => setValue("occasion", value as PartiesFormData["occasion"])}>
                   <SelectTrigger className="mt-2">
                     <SelectValue
-                      placeholder={cmsConfig?.formConfig?.fields?.occasion?.placeholder || "Select occasion"}
+                      placeholder="Select occasion"
                     />
                   </SelectTrigger>
                   <SelectContent>
@@ -464,14 +361,14 @@ const PartiesProgram = () => {
 
               <div>
                 <Label htmlFor="parentName" className="text-base font-medium">
-                  {cmsConfig?.formConfig?.fields?.parentName?.label || "Organizer Name"} *
+                  Organizer Name *
                   {autoFilledFields.has("parentName") && <AutoFilledBadge />}
                 </Label>
                 <Input
                   id="parentName"
                   {...register("parentName")}
                   className="mt-2"
-                  placeholder={cmsConfig?.formConfig?.fields?.parentName?.placeholder || "Enter your full name"}
+                  placeholder="Enter your full name"
                 />
                 {errors.parentName && <p className="text-destructive text-sm mt-1">{errors.parentName.message}</p>}
               </div>
@@ -486,7 +383,7 @@ const PartiesProgram = () => {
                     onClick={() => appendChild({ childName: "", dateOfBirth: undefined, specialNeeds: "" })}
                   >
                     <Plus className="w-4 h-4 mr-1" />
-                    Add Child
+                    {cmsConfig.formConfig.buttons.addChild || "Add Child"}
                   </Button>
                 </div>
 
@@ -494,7 +391,7 @@ const PartiesProgram = () => {
                   {childrenFields.map((field, index) => (
                     <div key={field.id} className="border rounded-lg p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-medium text-sm">Child {index + 1}</h4>
+                        <h4 className="font-medium text-sm">{index === 0 ? "Birthday child" : `Child ${index + 1}`}</h4>
                         {childrenFields.length > 1 && (
                           <Button type="button" variant="destructive" size="sm" onClick={() => removeChild(index)}>
                             <Trash2 className="w-4 h-4" />
@@ -530,7 +427,7 @@ const PartiesProgram = () => {
                       />
 
                       <div>
-                        <Label className="text-sm">Special/Medical Needs (Optional)</Label>
+                        <Label className="text-sm">Medical or allergy notes (optional)</Label>
                         <Input
                           {...register(`children.${index}.specialNeeds`)}
                           className="mt-1"
@@ -545,41 +442,23 @@ const PartiesProgram = () => {
                 )}
               </div>
 
-              <div>
-                <Label htmlFor="guestsNumber" className="text-base font-medium">
-                  Expected Number of People *
-                </Label>
-                <Input
-                  id="guestsNumber"
-                  {...register("guestsNumber")}
-                  type="number"
-                  inputMode="numeric"
-                  className="mt-2"
-                  placeholder="e.g. 25"
-                />
-                <p className="text-sm text-muted-foreground mt-1">
-                  Everyone attending, children and adults together.
-                </p>
-                {errors.guestsNumber && <p className="text-destructive text-sm mt-1">{errors.guestsNumber.message}</p>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div><Label htmlFor="childrenCount">Number of children *</Label><Input id="childrenCount" type="number" min={1} {...register("childrenCount")} className="mt-2" />{errors.childrenCount && <p className="text-sm text-destructive">{errors.childrenCount.message}</p>}</div>
+                <div><Label htmlFor="adultsBilled">Adults to add to the bill (optional)</Label><Input id="adultsBilled" type="number" min={0} {...register("adultsBilled")} className="mt-2" />{errors.adultsBilled && <p className="text-sm text-destructive">{errors.adultsBilled.message}</p>}</div>
               </div>
-
               <div>
-                <Label className="text-base font-medium">Package Type *</Label>
-                <Select onValueChange={(value) => setValue("packageType", value as any)}>
-                  <SelectTrigger className="mt-2">
-                    <SelectValue placeholder="Select package" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="half-day">Half-Day Package</SelectItem>
-                    <SelectItem value="full-day">Full-Day Package</SelectItem>
-                  </SelectContent>
+                <Label>Package *</Label>
+                <Select value={selectedPackage || ""} onValueChange={(v) => setValue("packageType", v as PartiesFormData["packageType"], { shouldValidate: true })}>
+                  <SelectTrigger aria-label="Package" className="mt-2"><SelectValue placeholder="Select package" /></SelectTrigger>
+                  <SelectContent>{packageOptions.map((p) => <SelectItem key={p.key} value={p.key}>{partyPackageLabel(p, ageBand)}</SelectItem>)}</SelectContent>
                 </Select>
-                {errors.packageType && <p className="text-destructive text-sm mt-1">{errors.packageType.message}</p>}
+                <p className="text-sm text-muted-foreground mt-1">{ageBand === "toddler" ? "2 and under" : ageBand === "teen" ? "16+ years" : ageBand === "child" ? "3–15 years" : "Birthday child's age on the party date"}</p>
+                {errors.packageType && <p className="text-sm text-destructive">{errors.packageType.message}</p>}
               </div>
 
               <div>
                 <Label className="text-base font-medium">Event Timing *</Label>
-                <Select onValueChange={(value) => setValue("eventTiming", value as any)}>
+                <Select value={watch("eventTiming") || "day"} onValueChange={(value) => setValue("eventTiming", value as PartiesFormData["eventTiming"], { shouldValidate: true })}>
                   <SelectTrigger className="mt-2">
                     <SelectValue placeholder="Select event timing" />
                   </SelectTrigger>
@@ -602,11 +481,14 @@ const PartiesProgram = () => {
                     value={field.value}
                     onChange={field.onChange}
                     error={errors.eventDate?.message}
+                    disabledDates={fullDays.map(parseLocalDate)} minDate={parseLocalDate(dateKey(new Date()))}
                     required
                   />
                 )}
               />
 
+              {daySlots.length > 0 && <p className="text-sm text-muted-foreground">Unavailable times: {daySlots.map((s) => `${s.start}–${s.end}`).join(", ")}</p>}
+              {timeConflict && <p role="alert" className="text-sm text-destructive">This time is already booked. Choose another time or date.</p>}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="startTime" className="text-base font-medium">
@@ -629,18 +511,13 @@ const PartiesProgram = () => {
                 <Label className="text-base font-medium">Location *</Label>
                 <Select
                   value={selectedLocation ?? ""}
-                  onValueChange={(value) => setValue("location", value as any, { shouldValidate: true })}
+                  onValueChange={(value) => setValue("location", value as PartiesFormData["location"], { shouldValidate: true })}
                 >
                   <SelectTrigger className="mt-2" aria-label="Location">
                     <SelectValue placeholder="Select location" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(PARTY_LOCATIONS).map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value={OTHER_LOCATION}>{OTHER_LOCATION_LABEL}</SelectItem>
+                    {pricing.venues.map((v) => <SelectItem key={v.key} value={v.key}>{v.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 {errors.location && <p className="text-destructive text-sm mt-1">{errors.location.message}</p>}
@@ -666,25 +543,27 @@ const PartiesProgram = () => {
               )}
 
               <div>
-                <Label className="text-base font-medium">Add-Ons</Label>
-                <div className="mt-3 space-y-3">
-                  <div className="flex items-center space-x-3">
-                    <Checkbox id="decor" {...register("decor")} />
-                    <Label htmlFor="decor">Enhanced Decoration Package</Label>
+                <Label className="text-base font-medium">Extras</Label>
+                <div className="mt-3 space-y-3">{pricing.extras.map((extra) => (
+                  <div key={extra.key} className="flex items-center gap-3">
+                    <Checkbox id={`extra-${extra.key}`} checked={selectedExtras.includes(extra.key)}
+                      disabled={extra.needsArchery && selectedLocation !== "ngong"}
+                      onCheckedChange={(v) => setValue("extras", v === true ? [...new Set([...selectedExtras, extra.key])] : selectedExtras.filter((e) => e !== extra.key), { shouldValidate: true })} />
+                    <Label htmlFor={`extra-${extra.key}`}>{extra.label} — {extra.price === null ? "on request" : `${formatKes(extra.price)} per ${extra.per}`}{extra.needsArchery ? " (Ngong only)" : ""}</Label>
                   </div>
-                  <div className="flex items-center space-x-3">
-                    <Checkbox id="catering" {...register("catering")} />
-                    <Label htmlFor="catering">Catering Services</Label>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <Checkbox id="photography" {...register("photography")} />
-                    <Label htmlFor="photography">Professional Photography</Label>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <Checkbox id="activities" {...register("activities")} />
-                    <Label htmlFor="activities">Special Activities (Rock Climbing, Kayaking)</Label>
-                  </div>
-                </div>
+                ))}</div>
+                {errors.extras && <p className="text-sm text-destructive">{errors.extras.message}</p>}
+              </div>
+              <div className="border rounded-lg p-4 bg-primary/5" aria-label="Party estimate">
+                <h4 className="font-semibold mb-2">Price estimate</h4>
+                {estimate?.calculatedTotal !== null && estimate?.calculatedTotal !== undefined ? <>
+                  <p className="text-xl font-bold text-primary">{formatKes(estimate.calculatedTotal)} <span className="text-sm font-normal text-muted-foreground">(about US${partyUsd(estimate.calculatedTotal, pricing)})</span></p>
+                  <p className="text-sm">{estimate.children} children × {formatKes(estimate.ratePerChild || 0)} per child</p>
+                  {estimate.lines.slice(1).map((l) => <p key={l.description} className="text-sm">{l.description}: {formatKes(l.line_total)}</p>)}
+                </> : <p className="text-sm text-muted-foreground">Choose a package and number of children.</p>}
+                {!!estimate?.quoted.length && <p className="text-sm mt-2"><strong>Quoted separately:</strong> {estimate.quoted.join(", ")}</p>}
+                {selectedLocation === "karura-f" && <p className="text-sm mt-2">{estimate?.parkEntryIncluded ? "Park entry included." : "Park entry is not included for Pick & Play."}</p>}
+                <p className="text-xs text-muted-foreground mt-2">US$ guide at KES {pricing.usdRate} = US$1.</p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -733,18 +612,30 @@ const PartiesProgram = () => {
               {errors.consent && <p className="text-destructive text-sm">{errors.consent.message}</p>}
 
               <div className="flex flex-wrap gap-4 pt-4">
-                <RefundPolicyDialog />
+                <RefundPolicyDialog variant="parties" terms={content.cancellation} />
               </div>
 
-              <Button type="submit" className="w-full" disabled={isSubmitting}>
-                {isSubmitting
-                  ? cmsConfig?.formConfig?.messages?.loadingMessage || "Submitting..."
-                  : cmsConfig?.formConfig?.ctaText || "Book Party"}
-              </Button>
+              <div className="space-y-3">
+                {estimate?.payable && <Button type="submit" className="w-full" disabled={isSubmitting || timeConflict} onClick={() => { submitActionRef.current = "pay"; }}>{cmsConfig.formConfig.buttons.payInFull || "Pay in full"}</Button>}
+                <Button type="submit" variant="outline" className="w-full" disabled={isSubmitting || timeConflict} onClick={() => { submitActionRef.current = "book"; }}>{isSubmitting ? "Submitting..." : cmsConfig.formConfig.buttons.submit || "Book only"}</Button>
+                <p className="text-xs text-muted-foreground">{estimate?.quoted.length ? "Book only: our team will quote the remaining items before payment." : "Pay in full to reserve your time. Book only sends a quotation without reserving the slot."}</p>
+              </div>
             </form>
           </Card>
         </div>
       </div>
+
+      <Dialog open={!!result} onOpenChange={(open) => { if (!open) setResult(null); }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto"><DialogHeader>
+          <DialogTitle>{result?.kind === "paid" ? "Booking confirmed" : result?.kind === "conflict" ? "Payment received: time needs attention" : result?.kind === "payment-issue" ? "Payment not yet confirmed" : "Booking request received"}</DialogTitle>
+          <DialogDescription>{result?.message || (result?.kind === "paid" ? "Payment confirmed. Your confirmation and QR code are on their way by email." : "Your booking request is saved. Your quotation is on its way by email; your time is not reserved.")}</DialogDescription>
+        </DialogHeader>
+          <p className="text-sm">Booking number: {result?.quoteNumber}</p>
+          {result?.qrCodeDataUrl && <img src={result.qrCodeDataUrl} alt="Booking QR code" width={180} height={180} className="mx-auto" />}
+          {result?.kind === "enquiry" && <Button variant="outline" onClick={() => { void downloadQuotation().catch(() => toast.error("Could not download the quotation")); }}><Download className="w-4 h-4 mr-2" /> Download quotation (PDF)</Button>}
+          <Button onClick={() => setResult(null)}>Close</Button>
+        </DialogContent>
+      </Dialog>
 
       {/* Party Option Detail Dialog */}
       <Dialog open={!!selectedPartyOption} onOpenChange={() => setSelectedPartyOption(null)}>

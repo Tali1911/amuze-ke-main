@@ -32,7 +32,7 @@ interface RowField {
 }
 
 /** A list of rows with the same few text boxes, used for every repeating section of the page. */
-const RowsEditor = <T extends object>({
+export const RowsEditor = <T extends object>({
   title,
   rows,
   fields,
@@ -85,14 +85,14 @@ const RowsEditor = <T extends object>({
   </div>
 );
 
-const LinesEditor = ({ label, value, onChange }: { label: string; value: string[]; onChange: (lines: string[]) => void }) => (
+export const LinesEditor = ({ label, value, onChange }: { label: string; value: string[]; onChange: (lines: string[]) => void }) => (
   <div className="space-y-2">
     <Label>{label} (one per line)</Label>
     <Textarea rows={Math.max(3, value.length + 1)} value={value.join("\n")} onChange={(e) => onChange(e.target.value.split("\n"))} />
   </div>
 );
 
-const TextField = ({ label, value, onChange, rows }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) => (
+export const TextField = ({ label, value, onChange, rows }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) => (
   <div className="space-y-2">
     <Label>{label}</Label>
     {rows ? <Textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} /> : <Input value={value} onChange={(e) => onChange(e.target.value)} />}

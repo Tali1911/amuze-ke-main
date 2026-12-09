@@ -14,6 +14,7 @@ import { financialService, Invoice } from '@/services/financialService';
 import { invoiceService, InvoiceItem, InvoiceWithItems } from '@/services/invoiceService';
 import { quotationService } from '@/services/quotationService';
 import TeamBuildingQuotations from './TeamBuildingQuotations';
+import PartyQuotations from './PartyQuotations';
 import { campRegistrationService } from '@/services/campRegistrationService';
 import { CampRegistration } from '@/types/campRegistration';
 import { toast } from "@/hooks/use-toast";
@@ -1295,6 +1296,7 @@ const InvoiceManagement = () => {
             </CardContent>
           </Card>
           <TeamBuildingQuotations />
+          <PartyQuotations />
         </TabsContent>
       </Tabs>
       <ExtraActivitiesDialog target={itemsTarget} onClose={() => setItemsTarget(null)} onChanged={loadData} />

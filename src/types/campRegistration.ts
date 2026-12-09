@@ -11,6 +11,9 @@ export interface CampChild {
   selectedSessionRates?: Record<string, number>;
   /** Weekend Tamasha: names of the activities booked for each YYYY-MM-DD date. */
   selectedActivities?: Record<string, string[]>;
+  /** Weekend Tamasha: stations an adult joins per date, and the adult's charge for that date. */
+  adultActivities?: Record<string, string[]>;
+  adultSessionRates?: Record<string, number>;
   price: number;
   activityType?: 'camp' | 'archery'; // 'archery' for Ngong Sanctuary archery-only sessions
 }

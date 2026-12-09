@@ -129,21 +129,24 @@ Deno.serve(async (req) => {
 
     // Team Building bookings live in their own table: hand a successful charge to the one function
     // that confirms them (it verifies with Paystack again), and acknowledge everything else.
-    if (String(metadata.registrationType || '') === 'team-building') {
+    // Birthday parties follow the same pattern through their own function.
+    const eventBookingType = String(metadata.registrationType || '')
+    if (eventBookingType === 'team-building' || eventBookingType === 'parties') {
+      const confirmFunction = eventBookingType === 'parties' ? 'parties-payment' : 'team-building-payment'
       if (SUCCESS_EVENTS.includes(eventType)) {
         try {
-          const res = await fetch(`${supabaseUrl}/functions/v1/team-building-payment`, {
+          const res = await fetch(`${supabaseUrl}/functions/v1/${confirmFunction}`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json' },
             body: JSON.stringify({ reference, registrationId }),
           })
-          console.log('Team building payment forwarded:', reference, res.status)
+          console.log(`${eventBookingType} payment forwarded:`, reference, res.status)
         } catch (e) {
-          console.error('Team building payment forward failed:', e)
+          console.error(`${eventBookingType} payment forward failed:`, e)
         }
       }
       return new Response(
-        JSON.stringify({ received: true, registrationType: 'team-building', reference }),
+        JSON.stringify({ received: true, registrationType: eventBookingType, reference }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }

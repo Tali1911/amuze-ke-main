@@ -1,0 +1,186 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import {
+  DEFAULT_PARTIES_PRICING,
+  estimateParty,
+  generatePartyQuoteNumber,
+  normalizePartiesPricing,
+  partyAgeBand,
+  partyDocument,
+  partyExportCells,
+  PARTY_EXPORT_HEADERS,
+  partyPackageLabel,
+  partyPackagesFor,
+  partyRuleErrors,
+  partyShouldLock,
+  partySlotAvailability,
+  partySlotsOverlap,
+  partyUsd,
+} from "../../src/utils/parties";
+import { syncPartiesPricing } from "../sync-parties-pricing";
+
+const p = DEFAULT_PARTIES_PRICING;
+const at = (pkg: string, childrenCount: number, more = {}) =>
+  estimateParty({ venue: "karura-f", package: pkg, childrenCount, ageBand: "child", extras: [], ...more }, p);
+
+describe("Party prices per child", () => {
+  test("Little Explorers and Pick & Play are KES 1,000 at every size", () => {
+    for (const n of [5, 15, 16, 40, 41, 80]) {
+      expect(estimateParty({ venue: "karura-f", package: "little-explorers", childrenCount: n, ageBand: "toddler" }, p).ratePerChild).toBe(1000);
+      expect(at("pick-and-play", n).ratePerChild).toBe(1000);
+    }
+  });
+
+  test("Amuse Party is 1,600 up to 15 children, 1,400 for 16-40 and 1,200 for 41+", () => {
+    expect(at("amuse-party", 15).ratePerChild).toBe(1600);
+    expect(at("amuse-party", 16).ratePerChild).toBe(1400);
+    expect(at("amuse-party", 40).ratePerChild).toBe(1400);
+    expect(at("amuse-party", 41).ratePerChild).toBe(1200);
+  });
+
+  test("Ultimate Celebration is 2,100 / 1,900 / 1,700", () => {
+    expect(at("ultimate-celebration", 10).ratePerChild).toBe(2100);
+    expect(at("ultimate-celebration", 30).ratePerChild).toBe(1900);
+    expect(at("ultimate-celebration", 50).ratePerChild).toBe(1700);
+  });
+
+  test("estimate is children x tier rate plus fixed-price extras", () => {
+    const e = at("amuse-party", 20, { extras: ["face-painting", "balloon-art"] });
+    expect(e.calculatedTotal).toBe(20 * 1400 + 20 * 700 + 20 * 700);
+    expect(e.payable).toBe(true);
+  });
+
+  test("billed adults are added at the forest entry rate set in the editor", () => {
+    const pricing = normalizePartiesPricing({ adultEntryRate: 500 });
+    const e = estimateParty({ venue: "karura-f", package: "amuse-party", childrenCount: 10, adultsBilled: 4, ageBand: "child" }, pricing);
+    expect(e.calculatedTotal).toBe(10 * 1600 + 4 * 500);
+    expect(e.payable).toBe(true);
+  });
+
+  test("park entry is included at Karura except for Pick & Play", () => {
+    expect(at("amuse-party", 10).parkEntryIncluded).toBe(true);
+    expect(at("pick-and-play", 10).parkEntryIncluded).toBe(false);
+    expect(at("amuse-party", 10, { venue: "ngong" }).parkEntryIncluded).toBe(false);
+  });
+
+  test("US$ guide uses KES 130 to the dollar", () => {
+    expect(partyUsd(1000, p)).toBe(8);
+    expect(partyUsd(13000, p)).toBe(100);
+  });
+});
+
+describe("Pay in full only when the whole amount is calculable", () => {
+  test("on-request extras, overnight, home travel and unpriced adults are quoted and block paying", () => {
+    expect(at("amuse-party", 10, { extras: ["catering"] }).payable).toBe(false);
+    expect(at("amuse-party", 10, { venue: "overnight" }).payable).toBe(false);
+    expect(at("amuse-party", 10, { venue: "other" }).payable).toBe(false);
+    const adults = at("amuse-party", 10, { adultsBilled: 2 });
+    expect(adults.payable).toBe(false);
+    expect(adults.quoted).toContain("Forest entry for adults");
+  });
+
+  test("a package that does not fit the age band cannot be paid", () => {
+    expect(at("little-explorers", 10).payable).toBe(false);
+    expect(estimateParty({ venue: "karura-f", package: "amuse-party", childrenCount: 10, ageBand: "toddler" }, p).payable).toBe(false);
+  });
+});
+
+describe("Age bands and packages", () => {
+  test("bands come from the date of birth on the party day", () => {
+    expect(partyAgeBand("2024-06-10", "2027-06-09")).toBe("toddler"); // still 2
+    expect(partyAgeBand("2024-06-10", "2027-06-10")).toBe("child"); // turns 3
+    expect(partyAgeBand("2011-06-10", "2027-06-09")).toBe("child"); // still 15
+    expect(partyAgeBand("2011-06-10", "2027-06-10")).toBe("teen"); // turns 16
+    expect(partyAgeBand("2028-01-01", "2027-06-10")).toBeNull();
+  });
+
+  test("Little Explorers only for 2 and under; the others only for 3+", () => {
+    expect(partyPackagesFor(p, "toddler").map((x) => x.key)).toEqual(["little-explorers"]);
+    expect(partyPackagesFor(p, "child").map((x) => x.key)).toEqual(["pick-and-play", "amuse-party", "ultimate-celebration"]);
+    expect(partyRuleErrors({ venue: "karura-f", package: "little-explorers", childrenCount: 5, ageBand: "child", startTime: "10:00", endTime: "12:00" }, p).package).toBeTruthy();
+  });
+
+  test("16+ sees Adventure Package and Ultimate Adventure", () => {
+    const [, , amuse, ultimate] = p.packages;
+    expect(partyPackageLabel(amuse, "teen")).toBe("Adventure Package");
+    expect(partyPackageLabel(ultimate, "teen")).toBe("Ultimate Adventure");
+    expect(partyPackageLabel(amuse, "child")).toBe("Amuse Party");
+  });
+});
+
+describe("Venue rules", () => {
+  test("archery is offered at Ngong only", () => {
+    const input = { package: "amuse-party", childrenCount: 10, extras: ["archery"], startTime: "10:00", endTime: "12:00" };
+    expect(partyRuleErrors({ ...input, venue: "karura-f" }, p).extras).toContain("Archery is not available");
+    expect(partyRuleErrors({ ...input, venue: "ngong" }, p).extras).toBeUndefined();
+  });
+
+  test("sound systems are not allowed at Karura Gate F; overnight is always quoted", () => {
+    expect(p.venues.find((v) => v.key === "karura-f")!.soundSystemAllowed).toBe(false);
+    expect(normalizePartiesPricing({ venues: [{ key: "overnight", quoteOnly: false }] }).venues.find((v) => v.key === "overnight")!.quoteOnly).toBe(true);
+  });
+
+  test("end time must be after start time", () => {
+    expect(partyRuleErrors({ venue: "ngong", package: "amuse-party", childrenCount: 5, startTime: "14:00", endTime: "13:00" }, p).time).toBeTruthy();
+  });
+});
+
+describe("Slot locking", () => {
+  test("overlapping times clash; back-to-back times do not", () => {
+    expect(partySlotsOverlap({ start: "10:00", end: "13:00" }, { start: "12:00", end: "15:00" })).toBe(true);
+    expect(partySlotsOverlap({ start: "10:00:00", end: "13:00:00" }, { start: "13:00", end: "15:00" })).toBe(false);
+  });
+
+  test("Karura Gate F takes one party per day by default; Ngong is limited only by overlap", () => {
+    const taken = [{ start: "09:00", end: "11:00" }];
+    expect(p.venues.find((v) => v.key === "karura-f")!.maxPerDay).toBe(1);
+    expect(partySlotAvailability(taken, 1, { start: "14:00", end: "16:00" }).available).toBe(false);
+    expect(partySlotAvailability(taken, 0, { start: "14:00", end: "16:00" }).available).toBe(true);
+    expect(partySlotAvailability(taken, 0, { start: "10:00", end: "12:00" }).available).toBe(false);
+  });
+
+  test("home parties and overnights do not lock on payment", () => {
+    expect(partyShouldLock(p, "karura-f")).toBe(true);
+    expect(partyShouldLock(p, "other")).toBe(false);
+    expect(partyShouldLock(p, "overnight")).toBe(false);
+  });
+});
+
+describe("Documents, exports and server safeguards", () => {
+  const row = {
+    id: "1", parent_name: "=Jane", package: "amuse-party", children_count: 20, adults_billed: 0, extras: ["face-painting"],
+    location: "karura-f", event_date: "2027-03-06", start_time: "10:00:00", end_time: "13:00:00",
+    estimated_total: 20 * 1400 + 20 * 700, children: [{ dateOfBirth: "2020-03-01" }],
+  };
+
+  test("quotation lines add up to the stored estimate", () => {
+    const doc = partyDocument(row);
+    expect(doc.total).toBe(42000);
+    expect(doc.lines).toHaveLength(2);
+  });
+
+  test("export has one cell per header", () => {
+    expect(partyExportCells(row)).toHaveLength(PARTY_EXPORT_HEADERS.length);
+  });
+
+  test("quote numbers follow the PREFIX-BASE36-TOKEN shape", () => {
+    expect(generatePartyQuoteNumber()).toMatch(/^PTQ-[0-9A-Z]+-[0-9A-Z]{4}$/);
+  });
+
+  test("the payment function prices bookings with the same rules as the form", () => {
+    expect(() => syncPartiesPricing(true)).not.toThrow();
+    const fn = readFileSync(new URL("../../supabase/functions/parties-payment/index.ts", import.meta.url), "utf8");
+    expect(fn).toContain("transaction/verify/");
+    expect(fn).toContain(".neq('payment_status', 'paid')");
+    expect(fn).not.toMatch(/from ['"]\.\.?\//);
+  });
+
+  test("the database rejects overlapping party locks, re-checks on submit and leaves Team Building's rule in place", () => {
+    const sql = readFileSync(new URL("../../supabase/legacy-sql/20261208_parties_bookings.sql", import.meta.url), "utf8");
+    expect(sql).toContain("d.start_time < p_end AND p_start < d.end_time");
+    expect(sql).toContain("pg_advisory_xact_lock");
+    expect(sql).toContain("CREATE TRIGGER parties_guard_insert");
+    expect(sql).toContain("WHERE status = 'locked' AND program = 'team-building'");
+    expect(sql).toContain("NEW.payment_status := 'unpaid'");
+  });
+});

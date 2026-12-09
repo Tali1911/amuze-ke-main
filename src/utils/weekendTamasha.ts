@@ -24,7 +24,26 @@ export interface TamashaOption {
   /** Only one option per group can be chosen for a child on a day. */
   group: string;
   locations: string[];
+  /** What an adult joining the child pays; missing or 0 means the child price. */
+  adultPrice?: number;
 }
+
+/** Adults may only join these stations, and only alongside a child booked on them. */
+export const ADULT_TAMASHA_GROUPS = ['archery', 'painting', 'trampoline'] as const;
+export const TAMASHA_ADULT_PREFIX = 'Adult: ';
+
+export const tamashaOptionAllowsAdult = (option?: Pick<TamashaOption, 'kind' | 'group'> | null): boolean =>
+  !!option && option.kind === 'station' && (ADULT_TAMASHA_GROUPS as readonly string[]).includes(option.group);
+
+export const tamashaAdultPrice = (option: TamashaOption): number => {
+  if (!tamashaOptionAllowsAdult(option)) return 0;
+  return typeof option.adultPrice === 'number' && Number.isFinite(option.adultPrice) && option.adultPrice > 0
+    ? Math.round(option.adultPrice) : option.price;
+};
+
+/** Drops adult picks whose child activity was removed or swapped for another variant. */
+export const pruneTamashaAdults = (adultIds: string[] | undefined, childIds: string[], options: TamashaOption[]): string[] =>
+  (adultIds || []).filter((id) => childIds.includes(id) && tamashaOptionAllowsAdult(options.find((option) => option.id === id)));
 
 const BOTH = TAMASHA_LOCATIONS.map((location) => location.value as string);
 const SIGIRIA = ['Kurura Gate F'];
@@ -58,6 +77,8 @@ export function mergeTamashaOptions(saved?: unknown): TamashaOption[] {
       label: typeof override.label === 'string' && override.label.trim() ? override.label.trim() : option.label,
       detail: typeof override.detail === 'string' ? override.detail.trim() : option.detail,
       price: cleanPrice(override.price, option.price),
+      ...(tamashaOptionAllowsAdult(option) && cleanPrice(override.adultPrice, 0) > 0
+        ? { adultPrice: cleanPrice(override.adultPrice, 0) } : {}),
     };
   });
 }
@@ -73,7 +94,7 @@ export const tamashaOptionsForLocation = (options: TamashaOption[], location?: s
 /** Walk-in session choices for staff: one bookable activity per child per day at the venue. */
 export const tamashaSessions = (options: TamashaOption[], location?: string) =>
   tamashaOptionsForLocation(options, location).filter(isTamashaOptionBookable)
-    .map((option) => ({ value: option.id, label: tamashaOptionName(option), price: option.price }));
+    .map((option) => ({ value: option.id, label: tamashaOptionName(option), price: option.price, adultPrice: tamashaAdultPrice(option) }));
 
 /** Choosing the Tamasha clears stations and the reverse; variants of one station replace each other. */
 export function toggleTamashaOption(current: string[], id: string, options: TamashaOption[]): string[] {
@@ -88,7 +109,7 @@ export function toggleTamashaOption(current: string[], id: string, options: Tama
   return [...kept, id];
 }
 
-export function validateTamashaDay(ids: string[], options: TamashaOption[], location?: string): string | null {
+export function validateTamashaDay(ids: string[], options: TamashaOption[], location?: string, adultIds: string[] = []): string | null {
   if (!ids.length) return 'Choose the Tamasha or at least one station';
   const chosen = ids.map((id) => options.find((option) => option.id === id));
   if (chosen.some((option) => !option)) return 'One of the chosen activities is no longer offered';
@@ -97,11 +118,14 @@ export function validateTamashaDay(ids: string[], options: TamashaOption[], loca
   if (list.some((option) => !isTamashaOptionBookable(option))) return 'One of the chosen activities is paid for on the day and cannot be booked online';
   if (list.some((option) => option.kind === 'tamasha') && list.length > 1) return 'Choose either the Tamasha or single stations, not both';
   if (new Set(list.map((option) => option.group)).size !== list.length) return 'Choose one option per station';
+  if (adultIds.some((id) => !tamashaOptionAllowsAdult(options.find((option) => option.id === id)))) return 'Adults can only join archery, painting and trampoline';
+  if (adultIds.some((id) => !ids.includes(id))) return 'An adult can only join an activity the child is doing';
   return null;
 }
 
-export const tamashaDayTotal = (ids: string[], options: TamashaOption[]): number =>
-  ids.reduce((sum, id) => sum + (options.find((option) => option.id === id)?.price || 0), 0);
+export const tamashaDayTotal = (ids: string[], options: TamashaOption[], adultIds: string[] = []): number =>
+  ids.reduce((sum, id) => sum + (options.find((option) => option.id === id)?.price || 0), 0) +
+  pruneTamashaAdults(adultIds, ids, options).reduce((sum, id) => sum + tamashaAdultPrice(options.find((option) => option.id === id)!), 0);
 
 export interface TamashaChildBooking {
   selectedDays: string[];
@@ -109,11 +133,16 @@ export interface TamashaChildBooking {
   selectedSessions: Record<string, 'tamasha' | 'stations'>;
   selectedSessionRates: Record<string, number>;
   selectedActivities: Record<string, string[]>;
+  /** Activities an adult joins, per date, and what the adult pays that day. */
+  adultActivities: Record<string, string[]>;
+  adultSessionRates: Record<string, number>;
   price: number;
 }
 
 /** Snapshot of what was booked and at what price, so later price edits never change a booking. */
-export function buildTamashaChildBooking(selections: Record<string, string[]>, options: TamashaOption[]): TamashaChildBooking {
+export function buildTamashaChildBooking(
+  selections: Record<string, string[]>, options: TamashaOption[], adultSelections: Record<string, string[]> = {},
+): TamashaChildBooking {
   const selectedDates = Object.keys(selections).sort();
   const booking: TamashaChildBooking = {
     selectedDays: selectedDates.map((_, index) => `Day ${index + 1}`),
@@ -121,16 +150,26 @@ export function buildTamashaChildBooking(selections: Record<string, string[]>, o
     selectedSessions: {},
     selectedSessionRates: {},
     selectedActivities: {},
+    adultActivities: {},
+    adultSessionRates: {},
     price: 0,
   };
   selectedDates.forEach((date) => {
     const chosen = selections[date]
       .map((id) => options.find((option) => option.id === id))
       .filter((option): option is TamashaOption => !!option);
-    const amount = chosen.reduce((sum, option) => sum + option.price, 0);
+    const adults = pruneTamashaAdults(adultSelections[date], chosen.map((option) => option.id), options)
+      .map((id) => chosen.find((option) => option.id === id)!);
+    const adultAmount = adults.reduce((sum, option) => sum + tamashaAdultPrice(option), 0);
+    const amount = chosen.reduce((sum, option) => sum + option.price, 0) + adultAmount;
     booking.selectedSessions[date] = chosen.some((option) => option.kind === 'tamasha') ? 'tamasha' : 'stations';
+    // The day's rate and activity list include the adult, so registers and statements need no separate lookup.
     booking.selectedSessionRates[date] = amount;
-    booking.selectedActivities[date] = chosen.map(tamashaOptionName);
+    booking.selectedActivities[date] = [...chosen.map(tamashaOptionName), ...adults.map((option) => `${TAMASHA_ADULT_PREFIX}${tamashaOptionName(option)}`)];
+    if (adults.length) {
+      booking.adultActivities[date] = adults.map(tamashaOptionName);
+      booking.adultSessionRates[date] = adultAmount;
+    }
     booking.price += amount;
   });
   return booking;

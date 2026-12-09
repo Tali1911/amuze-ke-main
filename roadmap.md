@@ -52,3 +52,18 @@
 - [x] Team Building checks: 20 rule tests, check:sitemap, lint on the new files and browser flows with stubbed saves/payments pass (repository-wide lint still has older failures).
 - [ ] Activate Team Building bookings: run supabase/legacy-sql/20261207_team_building_bookings.sql on the hosted database, then deploy team-building-payment (new) and redeploy paystack-webhook and send-confirmation-email. Until then the form saves enquiries in the old shape, Pay in full falls back to Book, and dates are not locked.
 - [ ] Verify a real Team Building payment, lock, invoice, QR email and staff lock/release — needs the steps above and a staff session.
+- [x] Birthday Parties page: new SEO, quick answer, age bands, prices table, extras, venues, booking steps, cancellation terms, FAQ and JSON-LD, all editable in the Parties editor.
+- [x] Birthday Parties form: four packages filtered by the birthday child's age, children and billed adults, extras, live estimate with US$ guide, "Pay in full" and "Book only", full days and taken times shown.
+- [x] Birthday Parties staff side: locked-times manager in the editor, booking panel (mark paid, lock/release, quotation), export columns, party quotations under Accounts.
+- [x] Birthday Parties checks: 33 rule tests, sitemap check, lint on new files, and browser flows with stubbed saves and payment.
+- [ ] Birthday Parties content still needed from the user: activities per package, what parents bring, the full extras list and the real "Questions parents ask" (the document held only the SEO pack); forest entry rate per adult.
+- [ ] Activate Birthday Parties bookings: run supabase/legacy-sql/20261208_parties_bookings.sql (after 20261207), deploy parties-payment (new) and redeploy paystack-webhook and send-confirmation-email. Until then bookings save in the old shape as enquiries, Pay in full falls back to Book only and times are not locked.
+- [ ] Verify a real party payment, slot lock, invoice, QR email and the staff editor — needs the steps above and a staff session.
+- [x] Inventory tab in Accounts: items, per-location stock, check in, check out, transfer, stock take, low-stock status, history and location management.
+- [ ] Activate Inventory: run supabase/legacy-sql/20261209_inventory.sql on the database, then verify a real check in, transfer and stock take with a staff session.
+- [x] Inventory matched to the stock sheets: Good / Neutral / Bad per location, description, date updated, change condition, bulk count, spreadsheet import with preview, and download in the same layout.
+- [ ] Activate the above: run supabase/legacy-sql/20261210_inventory_conditions.sql after 20261209_inventory.sql, then import the stock workbook with a staff session and check the three locations.
+- [x] Fit Inventory import and bulk-count windows to short and mobile screens; six isolated browser checks at 1046×557, 880×495 and 390×844 verify scrolling, reachable final rows and fixed actions. Inventory's 29 regression tests pass; stock rules unchanged.
+
+- [x] Fit all remaining Inventory stock windows to the viewport with scrollable fields and visible actions; 21 browser checks pass at 1046×557, 880×495 and 390×844.
+- [x] Add a downloadable PDF inventory report with filtered stock, condition counts, values and location breakdowns; 33 tests pass and browser downloads verified at desktop/mobile with fixture stock.

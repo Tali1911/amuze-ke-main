@@ -16,6 +16,7 @@ import DataExplorer from './accounts/DataExplorer';
 import ActivityCategoriesManager from './accounts/ActivityCategoriesManager';
 import ClientDiscounts from './accounts/ClientDiscounts';
 import TillReconciliation from './accounts/TillReconciliation';
+import InventoryManagement from './accounts/inventory/InventoryManagement';
 
 interface AccountsPortalProps {
   activeTab: string;
@@ -34,6 +35,8 @@ const AccountsPortal: React.FC<AccountsPortalProps> = ({ activeTab }) => {
         return <BillsManagement />;
       case 'vendors':
         return <VendorManagement />;
+      case 'inventory':
+        return <InventoryManagement />;
       case 'payments':
         return <PaymentManagement />;
       case 'budget':

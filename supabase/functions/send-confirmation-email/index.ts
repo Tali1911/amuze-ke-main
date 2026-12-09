@@ -476,10 +476,56 @@ const handler = async (req: Request): Promise<Response> => {
       };
       if (tbView.contactPerson && registrationDetails) registrationDetails.parentName = tbView.contactPerson;
     }
+    // Birthday parties: the same approach. The saved booking decides whether this is a paid
+    // confirmation or an unpaid quotation; request details are used only before the table is updated.
+    if (programType === "parties") {
+      const d: any = registrationDetails || {};
+      const regId = String(d.registrationId || "");
+      let row: any = null;
+      if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(regId)) {
+        const { data } = await supabase.from("parties_registrations").select("*").eq("id", regId).maybeSingle();
+        row = data || null;
+      }
+      const packages: Record<string, string> = { "little-explorers": "Little Explorers", "pick-and-play": "Pick & Play", "amuse-party": "Amuse Party", "ultimate-celebration": "Ultimate Celebration" };
+      const extraLabels: Record<string, string> = { "face-painting": "Face painting", "balloon-art": "Balloon art", archery: "Archery", decor: "Decoration and theming", catering: "Cake and catering", photography: "Photography" };
+      const hasNewColumns = !!row && row.package != null;
+      const src = hasNewColumns
+        ? { parentName: row.parent_name, pkg: d.packageLabel || row.package, children: row.children_count, adults: row.adults_billed, venue: row.location === "other" ? row.custom_location : row.venue || row.location, eventDate: row.event_date, start: row.start_time, end: row.end_time, extras: row.extras, estimate: row.estimated_total, quoteNumber: row.quote_number }
+        : { parentName: d.parentName, pkg: d.packageLabel || d.packageType, children: d.childrenCount, adults: d.adultsBilled, venue: d.clientVenue || d.location, eventDate: d.eventDate, start: d.startTime, end: d.endTime, extras: d.extras, estimate: d.estimatedTotal, quoteNumber: d.quoteNumber };
+      const extras = (Array.isArray(src.extras) ? src.extras : []).filter((e: unknown) => typeof e === "string").slice(0, 12);
+      const estimate = src.estimate == null || src.estimate === "" || !Number.isFinite(Number(src.estimate)) ? null : Number(src.estimate);
+      const quoted = (Array.isArray(d.quoted) ? d.quoted : []).filter((q: unknown) => typeof q === "string").slice(0, 12);
+      const clip = (v: unknown, max = 200) => escapeHtml(String(v ?? "").trim().slice(0, max));
+      const paid = hasNewColumns && row.payment_status === "paid";
+      const time = src.start && src.end ? `${String(src.start).slice(0, 5)} to ${String(src.end).slice(0, 5)}` : "";
+      tbView = {
+        kind: "parties",
+        paid,
+        conflict: hasNewColumns && row.date_conflict === true,
+        qrCode: paid && typeof row.qr_code === "string" ? row.qr_code : "",
+        quoteNumber: clip(src.quoteNumber, 40),
+        contactPerson: clip(src.parentName, 100),
+        estimate,
+        quoted: quoted.map((q: string) => clip(q, 80)),
+        reference: paid ? clip(row.paystack_reference, 100) : "",
+        invoiceNumber: paid ? clip(d.invoiceNumber, 40) : "",
+        rows: [
+          ["Package", clip(packages[String(src.pkg)] || src.pkg, 80)],
+          ["Venue", clip(src.venue)],
+          ["Party date", clip(String(src.eventDate ?? "").slice(0, 10), 40)],
+          ["Time", clip(time, 40)],
+          ["Children", clip(src.children, 10)],
+          ["Adults added to the bill", Number(src.adults) > 0 ? clip(src.adults, 10) : ""],
+          ["Extras", clip(extras.map((e: string) => extraLabels[e] || e).join(", "), 300)],
+        ].filter(([, value]) => value),
+      };
+      if (tbView.contactPerson && registrationDetails) registrationDetails.parentName = tbView.contactPerson;
+    }
+    const isPartyView = tbView?.kind === "parties";
     const tbBookingHtml = tbView
       ? `
           <div style="margin: 20px 0;">
-            <h3 style="color: #2d5016;">Your team building booking</h3>
+            <h3 style="color: #2d5016;">${isPartyView ? "Your party booking" : "Your team building booking"}</h3>
             <table style="width: 100%; border-collapse: collapse;">
               ${tbView.rows.map(([label, value]: string[]) => `<tr><td style="padding: 6px 0; border-bottom: 1px solid #eee; width: 40%;"><strong>${label}:</strong></td><td style="padding: 6px 0; border-bottom: 1px solid #eee;">${value}</td></tr>`).join("")}
             </table>
@@ -492,14 +538,14 @@ const handler = async (req: Request): Promise<Response> => {
                   ${tbView.reference ? `<p style="margin: 5px 0;"><strong>Payment reference:</strong> ${tbView.reference}</p>` : ""}
                   ${tbView.invoiceNumber ? `<p style="margin: 5px 0;"><strong>Invoice:</strong> ${tbView.invoiceNumber}</p>` : ""}
                   ${tbView.quoteNumber ? `<p style="margin: 5px 0;"><strong>Booking number:</strong> ${tbView.quoteNumber}</p>` : ""}
-                  ${tbView.conflict ? "" : `<p style="margin: 10px 0 0 0;">Your date is now reserved at this venue.</p>`}
+                  ${tbView.conflict ? "" : `<p style="margin: 10px 0 0 0;">${isPartyView ? "Your party time is now reserved at this venue, unless our team contacts you about the venue." : "Your date is now reserved at this venue."}</p>`}
                 </div>
-                ${tbView.conflict ? `<div style="background-color: #fee2e2; padding: 15px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><strong>Your date needs attention.</strong> Another group secured this date at this venue moments before your payment. Our team will contact you to choose another date or refund you in full.</div>` : ""}`
+                ${tbView.conflict ? `<div style="background-color: #fee2e2; padding: 15px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><strong>Your ${isPartyView ? "party time" : "date"} needs attention.</strong> Another ${isPartyView ? "party secured this time" : "group secured this date"} at this venue moments before your payment. Our team will contact you to choose another ${isPartyView ? "time or date" : "date"} or refund you in full.</div>` : ""}`
               : `<div style="background-color: #e8f5e9; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2d5016;">
                   <h3 style="margin-top: 0; color: #2d5016;">Quotation${tbView.quoteNumber ? ` ${tbView.quoteNumber}` : ""}</h3>
-                  ${tbView.estimate !== null ? `<p style="margin: 5px 0;"><strong>Estimate (group size × venue rate, plus any event fee):</strong> KES ${tbView.estimate.toLocaleString()}</p>` : ""}
+                  ${tbView.estimate !== null ? `<p style="margin: 5px 0;"><strong>${isPartyView ? "Estimate (children × package rate, plus priced extras and billed adults)" : "Estimate (group size × venue rate, plus any event fee)"}:</strong> KES ${tbView.estimate.toLocaleString()}</p>` : ""}
                   ${tbView.quoted.length ? `<p style="margin: 5px 0;"><strong>To be quoted by our team:</strong> ${tbView.quoted.join(", ")}</p>` : ""}
-                  <p style="margin: 10px 0 0 0;">Final pricing depends on group size, venue and activities. This is not yet a confirmed booking and the date is not reserved until payment. We will send a designed proposal within 5 working days.</p>
+                  <p style="margin: 10px 0 0 0;">${isPartyView ? "This is not yet a confirmed booking and the party time is not reserved until payment is received. Our team will be in touch to confirm any quoted items." : "Final pricing depends on group size, venue and activities. This is not yet a confirmed booking and the date is not reserved until payment. We will send a designed proposal within 5 working days."}</p>
                 </div>`
           }`
       : "";
@@ -651,6 +697,10 @@ const handler = async (req: Request): Promise<Response> => {
         if (tbView) programDetails = tbBookingHtml;
         break;
       case "parties":
+        if (tbView) {
+          programDetails = tbBookingHtml;
+          break;
+        }
         programDetails = `
           <div style="margin: 20px 0;">
             <h3 style="color: #2d5016;">Event Information</h3>
@@ -874,7 +924,7 @@ const handler = async (req: Request): Promise<Response> => {
             
             <p style="font-size: 16px;">Dear <strong>${parentName}</strong>,</p>
             
-            <p>${tbView && !tbView.paid ? `Thank you for your team building enquiry. Your quotation is below.` : `Thank you for registering for <strong>${programTitle}</strong>. We're excited to have you join us for an unforgettable outdoor experience!`}</p>
+            <p>${tbView && !tbView.paid ? `Thank you for your ${isPartyView ? "birthday party booking request" : "team building enquiry"}. Your quotation is below.` : `Thank you for registering for <strong>${programTitle}</strong>. We're excited to have you join us for an unforgettable outdoor experience!`}</p>
             
             ${childrenSection}
             
@@ -888,7 +938,7 @@ const handler = async (req: Request): Promise<Response> => {
             <div style="background-color: #fff3cd; padding: 15px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #ffc107;">
               <h3 style="margin-top: 0; color: #856404;">What's Next?</h3>
               <ol style="padding-left: 20px; margin-bottom: 0;">
-                <li>${tbView && !tbView.paid ? "Our team will be in touch with a designed proposal within 5 working days" : "Arrive 15 minutes before the scheduled start time"}</li>
+                <li>${tbView && !tbView.paid ? (isPartyView ? "Pay to reserve your party time, or wait for our team to confirm any quoted items" : "Our team will be in touch with a designed proposal within 5 working days") : "Arrive 15 minutes before the scheduled start time"}</li>
               </ol>
             </div>
             
@@ -904,7 +954,7 @@ const handler = async (req: Request): Promise<Response> => {
           </div>
           
           <div style="margin-top: 20px; padding: 12px; text-align: center;">
-            <p style="color: #dc2626; font-size: 12px; margin: 0;"><strong>Refund Policy:</strong> 7+ days before: full refund minus 10% admin fee | 3–6 days before: 50% refund | Less than 3 days: non-refundable | No-shows: non-refundable</p>
+            <p style="color: #dc2626; font-size: 12px; margin: 0;"><strong>Refund Policy:</strong> ${programType === "parties" ? "7+ days before: full refund | Within 7 days: 50% refund | Within 48 hours or no-show: non-refundable | Park fees: non-refundable | Severe weather: we reschedule" : "7+ days before: full refund minus 10% admin fee | 3–6 days before: 50% refund | Less than 3 days: non-refundable | No-shows: non-refundable"}</p>
           </div>
 
           <div style="text-align: center; margin-top: 20px; color: #666; font-size: 12px;">
@@ -924,8 +974,8 @@ const handler = async (req: Request): Promise<Response> => {
     console.log("📧 To:", email);
     const emailSubject = tbView
       ? tbView.paid
-        ? "Booking Confirmed - Team Building"
-        : `Your Team Building Quotation${tbView.quoteNumber ? ` ${tbView.quoteNumber}` : ""} - Amuse Kenya`
+        ? `Booking Confirmed - ${isPartyView ? "Birthday Party" : "Team Building"}`
+        : `Your ${isPartyView ? "Birthday Party" : "Team Building"} Quotation${tbView.quoteNumber ? ` ${tbView.quoteNumber}` : ""} - Amuse Kenya`
       : `Registration Confirmed - ${programTitle}`;
     console.log("📧 Subject:", emailSubject);
 

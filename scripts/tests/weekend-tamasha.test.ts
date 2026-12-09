@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_TAMASHA_OPTIONS, buildTamashaChildBooking, generateUpcomingWeekendDates, mergeTamashaOptions,
   tamashaAvailableDates, tamashaDayCharge, tamashaDayTotal, tamashaOptionsForLocation, toggleTamashaOption,
-  validateTamashaDay, isTamashaOptionBookable,
+  validateTamashaDay, isTamashaOptionBookable, pruneTamashaAdults, tamashaOptionAllowsAdult,
 } from '../../src/utils/weekendTamasha';
 import { buildClientStatements, StatementSource } from '../../src/utils/clientStatement';
 
@@ -120,5 +120,40 @@ describe('Weekend Tamasha statements', () => {
     expect(statements.length).toBe(1);
     expect(statements[0].totalCharged).toBe(700);
     expect(statements[0].balanceDue).toBe(700);
+  });
+});
+
+describe('Weekend Tamasha adults joining', () => {
+  test('adults can only do archery, painting and trampoline', () => {
+    const allowed = options.filter(tamashaOptionAllowsAdult).map((option) => option.id);
+    expect(allowed).toEqual(['archery-10-arrows', 'archery-45-min', 'trampoline', 'painting']);
+    expect(validateTamashaDay(['rope-2-rounds'], options, SIGIRIA, ['rope-2-rounds'])).toBe('Adults can only join archery, painting and trampoline');
+    expect(validateTamashaDay(['tamasha'], options, NGONG, ['tamasha'])).toBe('Adults can only join archery, painting and trampoline');
+    expect(validateTamashaDay(['bike-training'], options, NGONG, ['bike-training'])).toBe('Adults can only join archery, painting and trampoline');
+    expect(validateTamashaDay(['archery-10-arrows', 'painting', 'trampoline'], options, NGONG, ['archery-10-arrows', 'painting', 'trampoline'])).toBeNull();
+  });
+  test('an adult can only join an activity the child is doing', () => {
+    expect(validateTamashaDay(['painting'], options, NGONG, ['trampoline'])).toBe('An adult can only join an activity the child is doing');
+    expect(pruneTamashaAdults(['archery-10-arrows', 'painting'], ['archery-45-min', 'painting'], options)).toEqual(['painting']);
+  });
+  test('the adult pays the child price until an adult price is set, and totals include it', () => {
+    expect(tamashaDayTotal(['archery-10-arrows', 'painting'], options, ['painting'])).toBe(600 + 700 + 700);
+    const edited = mergeTamashaOptions([{ id: 'painting', adultPrice: 900 }, { id: 'rope-1-hour', adultPrice: 900 }]);
+    expect(tamashaDayTotal(['painting'], edited, ['painting'])).toBe(700 + 900);
+    expect(edited.find((option) => option.id === 'rope-1-hour')?.adultPrice).toBeUndefined();
+  });
+  test('the booking keeps the adult activity and price, so later price edits do not change it', () => {
+    const booking = buildTamashaChildBooking({ '2026-12-06': ['archery-10-arrows', 'trampoline'] }, options, { '2026-12-06': ['trampoline', 'rope-1-hour'] });
+    expect(booking.selectedActivities['2026-12-06']).toEqual(['Archery (10 arrows)', 'Trampoline (1 hour)', 'Adult: Trampoline (1 hour)']);
+    expect(booking.adultActivities).toEqual({ '2026-12-06': ['Trampoline (1 hour)'] });
+    expect(booking.adultSessionRates).toEqual({ '2026-12-06': 300 });
+    expect(booking.selectedSessionRates['2026-12-06']).toBe(1200);
+    expect(booking.price).toBe(1200);
+    expect(tamashaDayCharge(booking, '2026-12-06')).toEqual({ amount: 1200, label: 'Archery (10 arrows) + Trampoline (1 hour) + Adult: Trampoline (1 hour)' });
+  });
+  test('a booking without adults stores no adult lines', () => {
+    const booking = buildTamashaChildBooking({ '2026-12-06': ['painting'] }, options);
+    expect(booking.adultActivities).toEqual({});
+    expect(booking.selectedActivities['2026-12-06']).toEqual(['Painting']);
   });
 });

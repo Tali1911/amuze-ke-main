@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useClientAuth } from '@/hooks/useClientAuth';
 import SignUpBenefitsDialog from '@/components/SignUpBenefitsDialog';
@@ -65,6 +66,7 @@ const LittleForestProgram = () => {
   const [showBenefitsDialog, setShowBenefitsDialog] = useState(false);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
   const { config, pageConfig, isLoading: configLoading } = useLittleForestConfig();
+  const formText = resolveProgramFormText("little-forest", config.text);
   
   const [submitType, setSubmitType] = useState<'register' | 'pay'>('register');
   const submitActionRef = React.useRef<'register' | 'pay'>('register');
@@ -464,7 +466,7 @@ const LittleForestProgram = () => {
 
           {/* Registration Form */}
           <Card className="p-8 sticky top-8">
-            <h3 className="text-2xl font-bold text-primary mb-6">Register Your Little Explorer</h3>
+            <h3 className="text-2xl font-bold text-primary mb-6">{formText.formHeading}</h3>
             
             <SignUpBenefitsDialog open={showBenefitsDialog} onOpenChange={setShowBenefitsDialog} />
 
@@ -499,7 +501,7 @@ const LittleForestProgram = () => {
               {/* Children Section */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label className="text-base font-medium">Children Information</Label>
+                  <Label className="text-base font-medium">{formText.childrenInformation}</Label>
                   <Button
                     type="button"
                     onClick={addChild}
@@ -515,7 +517,7 @@ const LittleForestProgram = () => {
                 {fields.map((field, index) => (
                   <Card key={field.id} className="p-4 space-y-4 border-2">
                     <div className="flex items-center justify-between">
-                      <h4 className="font-semibold">Child {index + 1}</h4>
+                      <h4 className="font-semibold">{formText.childHeading} {index + 1}</h4>
                       {fields.length > 1 && (
                         <Button
                           type="button"
@@ -589,7 +591,7 @@ const LittleForestProgram = () => {
                           onDatesChange={(dates) => handleDatesChange(index, dates)}
                           flatRate={config.pricing.sessionRate}
                           currency={config.pricing.currency}
-                          label="Select Session Dates"
+                          label={formText.selectSessionDatesLabel}
                           initialVisibleWeeks={4}
                         />
                       )}
@@ -645,24 +647,24 @@ const LittleForestProgram = () => {
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
                     <div>
-                      <Label htmlFor="altEmergencyContactName" className="text-base font-medium">Alternate Contact Name</Label>
+                      <Label htmlFor="altEmergencyContactName" className="text-base font-medium">{formText.alternateContactName}</Label>
                       <Input
                         id="altEmergencyContactName"
                         {...register('altEmergencyContactName')}
                         className="mt-2"
-                        placeholder="e.g. Jane Doe (Aunt)"
+                        placeholder={formText.alternateContactNamePlaceholder}
                       />
                       {errors.altEmergencyContactName && (
                         <p className="text-destructive text-sm mt-1">{errors.altEmergencyContactName.message}</p>
                       )}
                     </div>
                     <div>
-                      <Label htmlFor="altEmergencyContact" className="text-base font-medium">Alternate Contact Number</Label>
+                      <Label htmlFor="altEmergencyContact" className="text-base font-medium">{formText.alternateContactNumber}</Label>
                       <Input
                         id="altEmergencyContact"
                         {...register('altEmergencyContact')}
                         className="mt-2"
-                        placeholder="e.g. 0722 000 000"
+                        placeholder={formText.eG072200000childrenCountPlaceholder}
                       />
                       {errors.altEmergencyContact && (
                         <p className="text-destructive text-sm mt-1">{errors.altEmergencyContact.message}</p>

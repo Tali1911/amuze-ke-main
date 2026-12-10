@@ -14,8 +14,8 @@ const stock: InventoryStockRow[] = [
 
 describe("Stock never goes below zero", () => {
   test("a check out larger than the location holds is refused", () => {
-    expect(validateMove({ kind: "out", itemId: "a", locationId: "ngong", quantity: 9, reason: "Lost", available: 8 })).toContain("Only 8");
-    expect(validateMove({ kind: "out", itemId: "a", locationId: "ngong", quantity: 8, reason: "Lost", available: 8 })).toBeNull();
+    expect(validateMove({ kind: "out", itemId: "a", locationId: "ngong", quantity: 9, reason: "Lost", assignedTo: "Mary", available: 8 })).toContain("Only 8");
+    expect(validateMove({ kind: "out", itemId: "a", locationId: "ngong", quantity: 8, reason: "Lost", assignedTo: "Mary", available: 8 })).toBeNull();
   });
   test("a transfer larger than the sending location holds is refused", () => {
     expect(validateTransfer({ itemId: "a", fromId: "ngong", toId: "karura", quantity: 9, available: 8 })).toContain("Only 8");
@@ -185,7 +185,7 @@ describe("Bulk updates", () => {
   });
   test("held and skipped rows are never sent, and an empty price is left alone", () => {
     const lines = diffCount([row("Tents", 2), row("ROCKS", null, { quantityText: "AVAILABLE" }), row("Beads", 1, { skip: true })], [], [], null);
-    expect(countPayload(lines)).toEqual([{ item_id: null, name: "Tents", quantity: 2, neutral: 0, bad: 0, unit: null, price: null, description: null }]);
+    expect(countPayload(lines)).toEqual([{ item_id: null, name: "Tents", quantity: 2, neutral: 0, bad: 0, unit: null, category: null, price: null, description: null }]);
   });
 });
 

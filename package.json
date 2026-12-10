@@ -24,7 +24,10 @@
     "sync:team-building": "bun scripts/sync-team-building-pricing.ts",
     "test:team-building": "bun test scripts/tests/team-building.test.ts",
     "sync:parties": "bun scripts/sync-parties-pricing.ts",
+    "test:inventory": "bun test scripts/tests/inventory.test.ts scripts/tests/inventory-register.test.ts scripts/tests/inventory-report.test.ts",
     "test:parties": "bun test scripts/tests/parties.test.ts",
+    "seed:cms": "bun scripts/seed-cms-pages.ts",
+    "test:cms-seed": "bun test scripts/tests/cms-seed.test.ts",
     "test:program-dates": "bun test scripts/tests/program-dates.test.ts",
     "check:sitemap": "bunx tsx scripts/check-sitemap.ts",
     "preview": "vite preview"

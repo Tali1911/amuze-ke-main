@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useClientAuth } from "@/hooks/useClientAuth";
@@ -144,6 +145,7 @@ const TeamBuildingProgram = () => {
   const [showBenefitsDialog, setShowBenefitsDialog] = useState(false);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
   const { config: cmsConfig, isLoading, refresh } = useTeamBuildingPageConfig();
+  const formText = resolveProgramFormText("team-building", cmsConfig?.formConfig?.text);
   const [result, setResult] = useState<BookingResult | null>(null);
   const submitActionRef = useRef<"book" | "pay">("book");
 
@@ -785,20 +787,20 @@ const TeamBuildingProgram = () => {
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="organisation" className="text-base font-medium">Organisation name *</Label>
-                  <Input id="organisation" {...register("organisation")} maxLength={150} className="mt-2" placeholder="Company or organisation" />
+                  <Label htmlFor="organisation" className="text-base font-medium">{formText.organisationName} *</Label>
+                  <Input id="organisation" {...register("organisation")} maxLength={150} className="mt-2" placeholder={formText.companyOrOrganisationPlaceholder} />
                   {fieldError(errors.organisation?.message)}
                 </div>
                 <div>
-                  <Label htmlFor="contactPerson" className="text-base font-medium">Contact person *</Label>
-                  <Input id="contactPerson" {...register("contactPerson")} maxLength={100} className="mt-2" placeholder="Full name" />
+                  <Label htmlFor="contactPerson" className="text-base font-medium">{formText.contactPerson} *</Label>
+                  <Input id="contactPerson" {...register("contactPerson")} maxLength={100} className="mt-2" placeholder={formText.fullNamePlaceholder} />
                   {fieldError(errors.contactPerson?.message)}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="groupSize" className="text-base font-medium">Group size *</Label>
+                  <Label htmlFor="groupSize" className="text-base font-medium">{formText.groupSize} *</Label>
                   <Input
                     id="groupSize"
                     {...register("groupSize")}
@@ -811,8 +813,8 @@ const TeamBuildingProgram = () => {
                   {fieldError(errors.groupSize?.message)}
                 </div>
                 <div>
-                  <Label htmlFor="childrenNumber" className="text-base font-medium">Of whom children</Label>
-                  <Input id="childrenNumber" {...register("childrenNumber")} type="number" inputMode="numeric" min={0} className="mt-2" placeholder="0" />
+                  <Label htmlFor="childrenNumber" className="text-base font-medium">{formText.ofWhomChildren}</Label>
+                  <Input id="childrenNumber" {...register("childrenNumber")} type="number" inputMode="numeric" min={0} className="mt-2" placeholder={formText.childrenCountPlaceholder} />
                   {fieldError(errors.childrenNumber?.message)}
                 </div>
                 <p className="sm:col-span-2 text-sm text-muted-foreground" aria-live="polite">
@@ -823,10 +825,10 @@ const TeamBuildingProgram = () => {
               </div>
 
               <div>
-                <Label className="text-base font-medium">Age range (optional)</Label>
+                <Label className="text-base font-medium">{formText.ageRangeOptional}</Label>
                 <Select value={watch("ageRange") ?? ""} onValueChange={(value) => setValue("ageRange", value as TeamBuildingFormData["ageRange"])}>
-                  <SelectTrigger className="mt-2" aria-label="Age range">
-                    <SelectValue placeholder="Select age range" />
+                  <SelectTrigger className="mt-2" aria-label={formText.ageRangeLabel}>
+                    <SelectValue placeholder={formText.selectAgeRangePlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="3-below">3 & Below</SelectItem>
@@ -840,13 +842,13 @@ const TeamBuildingProgram = () => {
               </div>
 
               <div>
-                <Label className="text-base font-medium">Venue *</Label>
+                <Label className="text-base font-medium">{formText.venue} *</Label>
                 <Select
                   value={selectedLocation ?? ""}
                   onValueChange={(value) => setValue("location", value, { shouldValidate: true })}
                 >
-                  <SelectTrigger className="mt-2" aria-label="Venue">
-                    <SelectValue placeholder="Select venue" />
+                  <SelectTrigger className="mt-2" aria-label={formText.venueLabel}>
+                    <SelectValue placeholder={formText.selectVenuePlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {pricing.venues.map((v) => (
@@ -862,14 +864,14 @@ const TeamBuildingProgram = () => {
               {selectedLocation === OTHER_LOCATION && (
                 <div>
                   <Label htmlFor="customLocation" className="text-base font-medium">
-                    Your preferred location *
+                    {formText.yourPreferredLocation} *
                   </Label>
                   <Input
                     id="customLocation"
                     {...register("customLocation")}
                     maxLength={CUSTOM_LOCATION_MAX}
                     className="mt-2"
-                    placeholder="Venue name, area or address"
+                    placeholder={formText.venueNameAreaOrAddressPlaceholder}
                   />
                   <p className="text-sm text-muted-foreground mt-1">
                     Our team will contact you to confirm we can host at this venue.
@@ -879,13 +881,13 @@ const TeamBuildingProgram = () => {
               )}
 
               <div>
-                <Label className="text-base font-medium">Format *</Label>
+                <Label className="text-base font-medium">{formText.format} *</Label>
                 <Select
                   value={selectedFormat ?? ""}
                   onValueChange={(value) => setValue("format", value as TeamBuildingFormData["format"], { shouldValidate: true })}
                 >
-                  <SelectTrigger className="mt-2" aria-label="Format">
-                    <SelectValue placeholder="Select format" />
+                  <SelectTrigger className="mt-2" aria-label={formText.formatLabel}>
+                    <SelectValue placeholder={formText.selectFormatPlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {Object.entries(TB_FORMAT_LABELS).map(([value, label]) => {
@@ -910,13 +912,13 @@ const TeamBuildingProgram = () => {
               </div>
 
               <div>
-                <Label className="text-base font-medium">Programme *</Label>
+                <Label className="text-base font-medium">{formText.programme} *</Label>
                 <Select
                   value={selectedProgramme ?? ""}
                   onValueChange={(value) => setValue("programme", value as TeamBuildingFormData["programme"], { shouldValidate: true })}
                 >
-                  <SelectTrigger className="mt-2" aria-label="Programme">
-                    <SelectValue placeholder="Select a programme" />
+                  <SelectTrigger className="mt-2" aria-label={formText.programmeLabel}>
+                    <SelectValue placeholder={formText.selectAProgrammePlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {content.programmes
@@ -936,7 +938,7 @@ const TeamBuildingProgram = () => {
                 control={control}
                 render={({ field }) => (
                   <DatePickerField
-                    label="Event Date"
+                    label={formText.eventDateLabel}
                     placeholder={selectedLocation ? "Select event date" : "Choose a venue first"}
                     value={field.value}
                     onChange={field.onChange}
@@ -951,20 +953,20 @@ const TeamBuildingProgram = () => {
               />
 
               <div>
-                <Label htmlFor="teamChangeNote" className="text-base font-medium">What has changed in the team? *</Label>
+                <Label htmlFor="teamChangeNote" className="text-base font-medium">{formText.whatHasChangedInTheTeam} *</Label>
                 <Textarea
                   id="teamChangeNote"
                   {...register("teamChangeNote")}
                   maxLength={1000}
                   rows={3}
                   className="mt-2"
-                  placeholder="One honest sentence: new people, a merger, a new leader, a tired team..."
+                  placeholder={formText.oneHonestSentenceNewPeopleAMergerANewLeaderATiredTeamPlaceholder}
                 />
                 {fieldError(errors.teamChangeNote?.message)}
               </div>
 
               <div>
-                <Label className="text-base font-medium">Extras (quoted by our team)</Label>
+                <Label className="text-base font-medium">{formText.extrasQuotedByOurTeam}</Label>
                 <div className="mt-3 space-y-3">
                   {TB_QUOTED_EXTRAS.map((id) => {
                     const blocked =
@@ -990,7 +992,7 @@ const TeamBuildingProgram = () => {
                       control={control}
                       render={({ field }) => <Checkbox id="decor" checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} />}
                     />
-                    <Label htmlFor="decor">Décor and branding</Label>
+                    <Label htmlFor="decor">{formText.decorAndBranding}</Label>
                   </div>
                   <div className="flex items-center space-x-3">
                     <Controller
@@ -998,7 +1000,7 @@ const TeamBuildingProgram = () => {
                       control={control}
                       render={({ field }) => <Checkbox id="catering" checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} />}
                     />
-                    <Label htmlFor="catering">Meals and catering</Label>
+                    <Label htmlFor="catering">{formText.mealsAndCatering}</Label>
                   </div>
                 </div>
                 {fieldError(errors.extras?.message || liveRules.extras)}
@@ -1007,23 +1009,23 @@ const TeamBuildingProgram = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="email" className="text-base font-medium">
-                    Email *{autoFilledFields.has("email") && <AutoFilledBadge />}
+                    {formText.email} *{autoFilledFields.has("email") && <AutoFilledBadge />}
                   </Label>
-                  <Input id="email" type="email" {...register("email")} className="mt-2" placeholder="your@email.com" />
+                  <Input id="email" type="email" {...register("email")} className="mt-2" placeholder={formText.yourEmailComPlaceholder} />
                   {fieldError(errors.email?.message)}
                 </div>
                 <div>
                   <Label htmlFor="phone" className="text-base font-medium">
-                    Phone *{autoFilledFields.has("phone") && <AutoFilledBadge />}
+                    {formText.phone} *{autoFilledFields.has("phone") && <AutoFilledBadge />}
                   </Label>
-                  <Input id="phone" {...register("phone")} className="mt-2" placeholder="+254 114 705763" />
+                  <Input id="phone" {...register("phone")} className="mt-2" placeholder={formText.phonePlaceholder} />
                   {fieldError(errors.phone?.message)}
                 </div>
               </div>
 
               {/* Live estimate */}
               <div className="rounded-lg border border-primary/20 bg-primary/5 p-4" aria-live="polite" data-testid="tb-estimate">
-                <h3 className="font-semibold text-primary mb-2">Price estimate</h3>
+                <h3 className="font-semibold text-primary mb-2">{formText.priceEstimate}</h3>
                 {estimate && estimate.calculatedTotal !== null ? (
                   <>
                     <p className="text-sm text-muted-foreground">

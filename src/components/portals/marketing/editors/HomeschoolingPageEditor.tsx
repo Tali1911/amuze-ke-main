@@ -1,3 +1,4 @@
+import { ProgramFormTextEditor } from "./ProgramFormTextEditor";
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -9,109 +10,35 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cmsService } from '@/services/cmsService';
-import { supabase } from '@/integrations/supabase/client';
 import MediaUploader from './MediaUploader';
+import {
+  HOMESCHOOLING_DEFAULT_CONFIG,
+  mergeHomeschoolingConfig,
+  HomeschoolingPackage,
+  HomeschoolingPageConfig,
+  HomeschoolingSegment,
+} from '@/hooks/useHomeschoolingPageConfig';
 
-interface HomeschoolingPackage {
-  id: string;
-  name: string;
-  frequency: string;
-  price: string;
-  /** Numeric per-session price used to total up a registration. */
-  pricePerSession?: number;
-  hours?: string;
-  days?: number[];
-  dayChoice?: 'single' | 'all';
-  sessionType?: 'half' | 'full';
-  description: string;
-  features: string[];
-}
-
-interface HomeschoolingConfig {
-  title: string;
-  subtitle: string;
-  description: string;
-  featuredImage: string;
-  packages: HomeschoolingPackage[];
-  activities: string[];
-  whatsIncluded: string[];
-  formConfig: {
-    fields: Record<string, { label: string; placeholder?: string; helpText?: string }>;
-    buttons: Record<string, string>;
-    messages: Record<string, string>;
-  };
-  metaTitle: string;
-  metaDescription: string;
-}
+type HomeschoolingConfig = HomeschoolingPageConfig;
 
 interface HomeschoolingPageEditorProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: () => Promise<void>;
+  /** Tab to open on, e.g. "form" when opened from the Forms list. */
+  initialTab?: string;
 }
 
-const defaultPackages: HomeschoolingPackage[] = [
-  {
-    id: 'explorers',
-    name: 'Explorers Package',
-    frequency: 'Once a week — choose either Wednesday or Friday',
-    hours: 'Half Day · 9:00 AM – 1:00 PM',
-    price: 'KES 2,500/session',
-    pricePerSession: 2500,
-    days: [3, 5],
-    dayChoice: 'single',
-    sessionType: 'half',
-    description:
-      'A single, focused weekly session moving through all five learning segments, with signature activities introduced in a fun, exploratory format.',
-    features: ['One session a week', 'All five learning segments', 'Exploratory signature activity']
-  },
-  {
-    id: 'adventure',
-    name: 'Adventure Package',
-    frequency: 'Twice a week — Wednesday and Friday',
-    hours: 'Full Day · 9:00 AM – 4:00 PM',
-    price: 'KES 4,000/session',
-    pricePerSession: 4000,
-    days: [3, 5],
-    dayChoice: 'all',
-    sessionType: 'full',
-    description:
-      'Two sessions a week, each day carrying a different focus, including a 20-minute professional training block for signature activities.',
-    features: ['Two sessions a week', 'Different focus each day', '20-minute professional training block']
-  }
-];
+const defaultConfig = HOMESCHOOLING_DEFAULT_CONFIG;
 
-const defaultConfig: HomeschoolingConfig = {
-  title: 'Homeschooling Programs',
-  subtitle: '(Ages 4-16 years)',
-  description: 'Enhance your homeschool curriculum with structured outdoor learning.',
-  featuredImage: '',
-  packages: defaultPackages,
-  activities: ['Nature Skills', 'Wildlife Study', 'Adventure Activities', 'Creative Arts'],
-  whatsIncluded: ['Qualified facilitators', 'All materials', 'Nature journals', 'Progress reports'],
-  formConfig: {
-    fields: {
-      parentName: { label: 'Parent/Guardian Name', placeholder: 'Your full name' },
-      childName: { label: 'Child\'s Name', placeholder: 'Child\'s name' },
-      package: { label: 'Preferred Package', placeholder: 'Select a package' },
-      email: { label: 'Email Address', placeholder: 'Your email' },
-      phone: { label: 'Phone Number', placeholder: 'Contact number' }
-    },
-    buttons: { submit: 'Enroll Now', back: 'Back to Programs' },
-    messages: {
-      successMessage: 'Enrollment submitted successfully!',
-      errorMessage: 'Failed to submit. Please try again.',
-      loadingMessage: 'Processing...'
-    }
-  },
-  metaTitle: 'Homeschooling Programs | Amuse Kenya',
-  metaDescription: 'Nature-based homeschool programs in Nairobi.'
-};
+const linesToText = (lines: string[] = []) => lines.join('\n');
+const textToLines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
 export const HomeschoolingPageEditor: React.FC<HomeschoolingPageEditorProps> = ({
   isOpen,
   onClose,
-  onSave
+  onSave,
+  initialTab = 'content'
 }) => {
   const [config, setConfig] = useState<HomeschoolingConfig>(defaultConfig);
   const [isSaving, setIsSaving] = useState(false);
@@ -125,9 +52,7 @@ export const HomeschoolingPageEditor: React.FC<HomeschoolingPageEditorProps> = (
     setIsLoading(true);
     try {
       const content = await cmsService.getContentBySlug('homeschooling-page', 'experience_page');
-      if (content?.metadata?.pageConfig) {
-        setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
-      }
+      setConfig(mergeHomeschoolingConfig(content?.metadata?.pageConfig));
     } catch (error) {
       console.error('Error loading config:', error);
     } finally {
@@ -174,6 +99,17 @@ export const HomeschoolingPageEditor: React.FC<HomeschoolingPageEditorProps> = (
         features: ['Feature 1']
       }]
     }));
+  };
+
+  const updateSegment = (index: number, patch: Partial<HomeschoolingSegment>) => {
+    setConfig(prev => ({
+      ...prev,
+      segments: prev.segments.map((segment, i) => i === index ? { ...segment, ...patch } : segment)
+    }));
+  };
+
+  const updateSignature = (patch: Partial<HomeschoolingSegment>) => {
+    setConfig(prev => ({ ...prev, signatureActivity: { ...prev.signatureActivity, ...patch } }));
   };
 
   const removePackage = (index: number) => {
@@ -226,10 +162,11 @@ export const HomeschoolingPageEditor: React.FC<HomeschoolingPageEditorProps> = (
           <DialogDescription>Manage content for the Homeschooling registration page</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="content" className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
+        <Tabs defaultValue={initialTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="content">Page Content</TabsTrigger>
             <TabsTrigger value="packages">Packages</TabsTrigger>
+            <TabsTrigger value="segments">Segments</TabsTrigger>
             <TabsTrigger value="form">Form Config</TabsTrigger>
             <TabsTrigger value="seo">SEO</TabsTrigger>
           </TabsList>
@@ -374,7 +311,95 @@ export const HomeschoolingPageEditor: React.FC<HomeschoolingPageEditorProps> = (
             ))}
           </TabsContent>
 
+          <TabsContent value="segments" className="space-y-4 pt-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-medium">The Five Learning Segments</h3>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfig(prev => ({ ...prev, segments: [...prev.segments, { title: 'New segment', blurb: '', examples: [] }] }))}
+              >
+                <Plus className="h-4 w-4 mr-1" /> Add Segment
+              </Button>
+            </div>
+
+            {config.segments.map((segment, index) => (
+              <Card key={index}>
+                <CardHeader className="flex flex-row items-center justify-between pb-2">
+                  <CardTitle className="text-base">{segment.title || `Segment ${index + 1}`}</CardTitle>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove segment ${index + 1}`}
+                    onClick={() => setConfig(prev => ({ ...prev, segments: prev.segments.filter((_, i) => i !== index) }))}
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  </Button>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div>
+                    <Label htmlFor={`segment-title-${index}`}>Title</Label>
+                    <Input id={`segment-title-${index}`} value={segment.title} onChange={e => updateSegment(index, { title: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label htmlFor={`segment-blurb-${index}`}>Description</Label>
+                    <Textarea id={`segment-blurb-${index}`} value={segment.blurb} onChange={e => updateSegment(index, { blurb: e.target.value })} rows={3} />
+                  </div>
+                  <div>
+                    <Label htmlFor={`segment-examples-${index}`}>Examples (one per line)</Label>
+                    <Textarea
+                      id={`segment-examples-${index}`}
+                      defaultValue={linesToText(segment.examples)}
+                      onBlur={e => updateSegment(index, { examples: textToLines(e.target.value) })}
+                      rows={4}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+
+            <Card>
+              <CardHeader><CardTitle className="text-lg">Signature Activity</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <div>
+                  <Label htmlFor="signature-title">Title</Label>
+                  <Input id="signature-title" value={config.signatureActivity.title} onChange={e => updateSignature({ title: e.target.value })} />
+                </div>
+                <div>
+                  <Label htmlFor="signature-blurb">Description</Label>
+                  <Textarea id="signature-blurb" value={config.signatureActivity.blurb} onChange={e => updateSignature({ blurb: e.target.value })} rows={3} />
+                </div>
+                <div>
+                  <Label htmlFor="signature-examples">Examples (one per line)</Label>
+                  <Textarea
+                    id="signature-examples"
+                    defaultValue={linesToText(config.signatureActivity.examples)}
+                    onBlur={e => updateSignature({ examples: textToLines(e.target.value) })}
+                    rows={3}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader><CardTitle className="text-lg">Commitment Note</CardTitle></CardHeader>
+              <CardContent>
+                <Label htmlFor="commitment-note">Shown under the two packages</Label>
+                <Textarea
+                  id="commitment-note"
+                  value={config.commitmentNote}
+                  onChange={e => setConfig({ ...config, commitmentNote: e.target.value })}
+                  rows={4}
+                />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
           <TabsContent value="form" className="space-y-4 pt-4">
+            <ProgramFormTextEditor
+              value={config.formConfig.text}
+              onChange={(text) => setConfig({ ...config, formConfig: { ...config.formConfig, text } })}
+            />
             <Card>
               <CardHeader><CardTitle className="text-lg">Form Field Labels</CardTitle></CardHeader>
               <CardContent className="space-y-4">
@@ -406,6 +431,21 @@ export const HomeschoolingPageEditor: React.FC<HomeschoolingPageEditorProps> = (
                         })}
                       />
                     </div>
+                    {field.helpText !== undefined && (
+                      <div className="col-span-2">
+                        <Label>Help text</Label>
+                        <Input
+                          value={field.helpText}
+                          onChange={e => setConfig({
+                            ...config,
+                            formConfig: {
+                              ...config.formConfig,
+                              fields: { ...config.formConfig.fields, [key]: { ...field, helpText: e.target.value } }
+                            }
+                          })}
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </CardContent>

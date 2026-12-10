@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useClientAuth } from '@/hooks/useClientAuth';
 import SignUpBenefitsDialog from '@/components/SignUpBenefitsDialog';
@@ -102,6 +103,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
 
   const options = config.options;
+  const formText = resolveProgramFormText("weekend-tamasha", config.formConfig.text);
   const schema = useMemo(() => buildSchema(options), [options]);
 
   const {
@@ -595,7 +597,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
           {/* Registration Form */}
           <Card className="p-8 lg:sticky lg:top-8 min-w-0">
-            <h2 className="text-2xl font-bold text-primary mb-6">Book Weekend Tamasha</h2>
+            <h2 className="text-2xl font-bold text-primary mb-6">{formText.formHeading}</h2>
 
             <SignUpBenefitsDialog open={showBenefitsDialog} onOpenChange={setShowBenefitsDialog} />
 
@@ -610,19 +612,19 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
             <form onSubmit={handleSubmit(onSubmit, scrollToFirstError)} className="space-y-6" noValidate>
               <div>
-                <Label htmlFor="parentName" className="text-base font-medium">Parent/Guardian Name{autoFilledFields.has('parentName') && <AutoFilledBadge />}</Label>
-                <Input id="parentName" {...register('parentName')} className="mt-2" placeholder="Enter your full name" />
+                <Label htmlFor="parentName" className="text-base font-medium">{formText.parentGuardianName}{autoFilledFields.has('parentName') && <AutoFilledBadge />}</Label>
+                <Input id="parentName" {...register('parentName')} className="mt-2" placeholder={formText.enterYourFullNamePlaceholder} />
                 {errors.parentName && <p className="text-destructive text-sm mt-1">{errors.parentName.message}</p>}
               </div>
 
               <div>
                 <Label htmlFor="tamasha-location" className="text-base font-medium flex items-center gap-2">
                   <MapPin className="w-4 h-4" />
-                  Location *
+                  {formText.location} *
                 </Label>
                 <Select value={selectedLocation} onValueChange={handleLocationChange}>
                   <SelectTrigger id="tamasha-location" className="mt-2">
-                    <SelectValue placeholder="Select location" />
+                    <SelectValue placeholder={formText.selectLocationPlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {TAMASHA_LOCATIONS.map((location) => (
@@ -638,7 +640,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label className="text-base font-medium">Children Information</Label>
+                  <Label className="text-base font-medium">{formText.childrenInformation}</Label>
                   <Button type="button" onClick={() => append(emptyChild())} variant="outline" size="sm" className="gap-2">
                     <Plus className="h-4 w-4" />
                     {config.buttons.addChild}
@@ -651,7 +653,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                   return (
                     <Card key={field.id} className="p-4 space-y-4 border-2">
                       <div className="flex items-center justify-between">
-                        <h3 className="font-semibold">Child {index + 1}</h3>
+                        <h3 className="font-semibold">{formText.childHeading} {index + 1}</h3>
                         {fields.length > 1 && (
                           <Button type="button" onClick={() => remove(index)} variant="ghost" size="sm" className="text-destructive hover:text-destructive" aria-label={`Remove child ${index + 1}`}>
                             <Trash2 className="h-4 w-4" />
@@ -660,22 +662,22 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                       </div>
 
                       <div>
-                        <Label htmlFor={`child-name-${index}`}>Child's Full Name</Label>
-                        <Input id={`child-name-${index}`} {...register(`children.${index}.childName`)} placeholder="Enter child's full name" className="mt-2" />
+                        <Label htmlFor={`child-name-${index}`}>{formText.childSFullName}</Label>
+                        <Input id={`child-name-${index}`} {...register(`children.${index}.childName`)} placeholder={formText.enterChildSFullNamePlaceholder} className="mt-2" />
                         {errors.children?.[index]?.childName && (
                           <p className="text-destructive text-sm mt-1">{errors.children[index]?.childName?.message}</p>
                         )}
                       </div>
 
                       <div>
-                        <Label htmlFor={`child-age-${index}`}>Age Range</Label>
+                        <Label htmlFor={`child-age-${index}`}>{formText.ageRange}</Label>
                         <Controller
                           name={`children.${index}.childAge`}
                           control={control}
                           render={({ field: ageField }) => (
                             <Select onValueChange={ageField.onChange} value={ageField.value || undefined}>
                               <SelectTrigger id={`child-age-${index}`} className="mt-2">
-                                <SelectValue placeholder="Select age range" />
+                                <SelectValue placeholder={formText.selectAgeRangePlaceholder} />
                               </SelectTrigger>
                               <SelectContent>
                                 {config.ageOptions.map((option) => (
@@ -701,7 +703,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                             flatRate={0}
                             hidePricing
                             currency={config.currency}
-                            label="Select Saturdays & Sundays"
+                            label={formText.selectSaturdaysSundaysLabel}
                             initialVisibleWeeks={4}
                           />
                         )}
@@ -712,7 +714,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
                       {childDates.length > 0 && (
                         <div className="space-y-3" data-field={`children.${index}.activities`}>
-                          <Label className="text-sm font-medium">What would {child?.childName?.trim() || 'this child'} like to do?</Label>
+                          <Label className="text-sm font-medium">{formText.activityQuestion.replace('{child}', child?.childName?.trim() || formText.unnamedChild)}</Label>
                           <p className="text-xs text-muted-foreground">For each day, choose the 3-hour Tamasha or one or more single stations. An adult can join on archery, painting and trampoline.</p>
                           {childDates.map((date) => {
                             const chosen = child?.activities?.[date] || [];
@@ -786,7 +788,7 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                               <Checkbox id={`nanny-${index}`} checked={!!nannyField.value} onCheckedChange={(value) => nannyField.onChange(value === true)} />
                             )}
                           />
-                          <Label htmlFor={`nanny-${index}`} className="text-base">Is the child accompanied by a nanny or carer? (Optional)</Label>
+                          <Label htmlFor={`nanny-${index}`} className="text-base">{formText.isTheChildAccompaniedByANannyOrCarerOptional}</Label>
                         </div>
                       </div>
                     </Card>
@@ -796,8 +798,8 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
               <div className="space-y-4">
                 <div>
-                  <Label htmlFor="emergencyContact" className="text-base font-medium">Emergency Contact Name &amp; Phone</Label>
-                  <Input id="emergencyContact" {...register('emergencyContact')} className="mt-2" placeholder="Enter emergency contact details" />
+                  <Label htmlFor="emergencyContact" className="text-base font-medium">{formText.emergencyContactNamePhone}</Label>
+                  <Input id="emergencyContact" {...register('emergencyContact')} className="mt-2" placeholder={formText.enterEmergencyContactDetailsPlaceholder} />
                   {errors.emergencyContact && <p className="text-destructive text-sm mt-1">{errors.emergencyContact.message}</p>}
                 </div>
 
@@ -807,13 +809,13 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
                     <div>
-                      <Label htmlFor="altEmergencyContactName" className="text-base font-medium">Alternate Contact Name</Label>
-                      <Input id="altEmergencyContactName" {...register('altEmergencyContactName')} className="mt-2" placeholder="e.g. Jane Doe (Aunt)" />
+                      <Label htmlFor="altEmergencyContactName" className="text-base font-medium">{formText.alternateContactName}</Label>
+                      <Input id="altEmergencyContactName" {...register('altEmergencyContactName')} className="mt-2" placeholder={formText.alternateContactNamePlaceholder} />
                       {errors.altEmergencyContactName && <p className="text-destructive text-sm mt-1">{errors.altEmergencyContactName.message}</p>}
                     </div>
                     <div>
-                      <Label htmlFor="altEmergencyContact" className="text-base font-medium">Alternate Contact Number</Label>
-                      <Input id="altEmergencyContact" {...register('altEmergencyContact')} className="mt-2" placeholder="e.g. 0722 000 000" />
+                      <Label htmlFor="altEmergencyContact" className="text-base font-medium">{formText.alternateContactNumber}</Label>
+                      <Input id="altEmergencyContact" {...register('altEmergencyContact')} className="mt-2" placeholder={formText.eG072200000childrenCountPlaceholder} />
                       {errors.altEmergencyContact && <p className="text-destructive text-sm mt-1">{errors.altEmergencyContact.message}</p>}
                     </div>
                   </div>
@@ -822,13 +824,13 @@ const WeekendTamashaProgram: React.FC<WeekendTamashaProgramProps> = ({ config, i
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="email" className="text-base font-medium">Email Address{autoFilledFields.has('email') && <AutoFilledBadge />}</Label>
-                  <Input id="email" type="email" {...register('email')} className="mt-2" placeholder="your.email@example.com" />
+                  <Label htmlFor="email" className="text-base font-medium">{formText.emailAddress}{autoFilledFields.has('email') && <AutoFilledBadge />}</Label>
+                  <Input id="email" type="email" {...register('email')} className="mt-2" placeholder={formText.yourEmailExampleComPlaceholder} />
                   {errors.email && <p className="text-destructive text-sm mt-1">{errors.email.message}</p>}
                 </div>
                 <div>
-                  <Label htmlFor="phone" className="text-base font-medium">Phone Number{autoFilledFields.has('phone') && <AutoFilledBadge />}</Label>
-                  <Input id="phone" {...register('phone')} className="mt-2" placeholder="+254 XXX XXX XXX" />
+                  <Label htmlFor="phone" className="text-base font-medium">{formText.phoneNumber}{autoFilledFields.has('phone') && <AutoFilledBadge />}</Label>
+                  <Input id="phone" {...register('phone')} className="mt-2" placeholder={formText.phonePlaceholder} />
                   {errors.phone && <p className="text-destructive text-sm mt-1">{errors.phone.message}</p>}
                 </div>
               </div>

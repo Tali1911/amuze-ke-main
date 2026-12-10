@@ -68,3 +68,17 @@
 - [x] Fit all remaining Inventory stock windows to the viewport with scrollable fields and visible actions; 21 browser checks pass at 1046×557, 880×495 and 390×844.
 - [x] Add a downloadable PDF inventory report with filtered stock, condition counts, values and location breakdowns; 33 tests pass and browser downloads verified at desktop/mobile with fixture stock.
 - [x] Fit Inventory controls and Stock/History tables to phones; fixture checks at 393×557, 320×640 and desktop verify vertical page scrolling, contained horizontal table scrolling, filters, actions and PDF downloads; 33 regression tests pass. Live staff view remains unverified because an external app session is unavailable.
+- [x] Seed the CMS for the three Schools and three Group Activities pages with the public wording; editors share the page merge rule, Homeschooling gains Segments, four Forms cards open the page editor. 9 seed tests pass; seed file run twice on a throwaway copy of the saved pages and browser-checked with stand-in sign-in.
+- [ ] Run supabase/legacy-sql/20261211_seed_cms_pages.sql on the live database — waits on the owner; regenerate with bun run seed:cms if a page was edited since.
+
+- [x] Make Schools and Group Activities form headings, labels and captions editable in the six CMS editors; current defaults preserved and guarded seed regenerated from fresh public CMS content.
+- [x] Verify editable form text save/reopen/public readback in all six editors at desktop and 390×844 using isolated copies of saved content; 77 CMS/booking regressions pass, new helper/editor and hook lint clean, automatic build passes. Legacy form/editor lint errors remain unchanged.
+- [ ] Verify editable form text with real staff sign-in — external app session unavailable; isolated saves did not change live content.
+- [x] Generate and verify a Homeschooling-only CMS seed containing the complete public page and form content without changing the public page or other programme entries; 11 seed tests pass, a throwaway database verifies repeat safety, and isolated editor save/reopen/public readback passes.
+- [ ] Run the Homeschooling-only seed SQL on the live database and verify the editor with a real staff sign-in — waits on the owner and an external app staff session.
+
+- [x] Inventory matched to the Master Inventory Register: import reads the register (category, unit, damaged quantity, remarks; report sheets ignored), download gives Master Inventory + Summary + Priced Items, stock still per location. The real register reads as 90 lines with the repeated "Water bottle" held.
+- [x] Check-out records who the items were assigned to, "Other" needs a typed reason, damage needs a note; Check in is a return against a check-out at its location with Good / Bad counts, a mandatory reason for Bad, and damage kept against the person. "Checked out" tab lists who holds what.
+- [x] The four figures at the top of Inventory open the records behind them with Excel and PDF downloads. 57 inventory tests pass; database rules tried on a throwaway database; browser checks pass at desktop and 390×844 with stand-in data.
+- [ ] Run supabase/legacy-sql/20261212_inventory_master_register.sql (after 20261210) on the live database — until then check-outs are refused and the Checked out tab says it is not set up. Then import the register with a staff sign-in.
+- [ ] Confirm with the owner: which location the register belongs to; whether "Water bottle" is one item or two; and the assumptions on new purchases, write-offs, used-up items and part returns.

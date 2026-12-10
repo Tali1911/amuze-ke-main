@@ -24,7 +24,7 @@ export const INVENTORY_HISTORY_LIMIT = 500;
 
 export interface BulkCountRow {
   item_id: string | null; name: string; quantity: number | null; neutral: number; bad: number;
-  unit: string | null; price: number | null; description: string | null;
+  unit: string | null; category?: string | null; price: number | null; description: string | null;
 }
 export interface BulkCountResult { created: number; changed: number; unchanged: number }
 
@@ -34,22 +34,38 @@ export interface InventoryData {
   stock: InventoryStockRow[];
   history: InventoryTransaction[];
   monthLosses: InventoryTransaction[];
+  /** Every check-out given to a named person, and the returns and closes recorded against them. */
+  checkouts: InventoryTransaction[];
+  settlements: InventoryTransaction[];
+  /** False until the check-out and return part is set up in the database. */
+  returnsReady: boolean;
 }
+
+const NOT_SET_UP = /does not exist|schema cache|PGRST20|Could not find/i;
 
 export const inventoryService = {
   async load(): Promise<InventoryData> {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    const [locations, items, stock, history, monthLosses] = await Promise.all([
+    const [locations, items, stock, history, monthLosses, tracking] = await Promise.all([
       loadAll<InventoryLocation>(() => db.from('inventory_locations').select('id,name,is_active').order('name')),
       loadAll<InventoryItem>(() => db.from('inventory_items').select('*').order('name').order('id')),
       loadAll<InventoryStockRow>(() => db.from('inventory_stock').select('*').order('item_id').order('location_id')),
       db.from('inventory_transactions').select('*').order('created_at', { ascending: false }).limit(INVENTORY_HISTORY_LIMIT)
         .then(({ data, error }) => { if (error) throw new Error(error.message); return (data || []) as InventoryTransaction[]; }),
-      loadAll<InventoryTransaction>(() => db.from('inventory_transactions').select('*').eq('kind', 'out')
+      loadAll<InventoryTransaction>(() => db.from('inventory_transactions').select('*').in('kind', ['out', 'return'])
         .gte('created_at', monthStart).order('created_at').order('id')),
+      // Complete lists, so "still expected back" is never worked out from part of the history.
+      Promise.all([
+        loadAll<InventoryTransaction>(() => db.from('inventory_transactions').select('*').eq('kind', 'out').not('assigned_to', 'is', null).order('created_at').order('id')),
+        loadAll<InventoryTransaction>(() => db.from('inventory_transactions').select('*').not('checkout_id', 'is', null).order('created_at').order('id')),
+      ]).then(([checkouts, settlements]) => ({ checkouts, settlements, returnsReady: true }))
+        .catch((e: Error) => {
+          if (!NOT_SET_UP.test(e.message)) throw e;
+          return { checkouts: [] as InventoryTransaction[], settlements: [] as InventoryTransaction[], returnsReady: false };
+        }),
     ]);
-    return { locations, items, stock, history, monthLosses };
+    return { locations, items, stock, history, monthLosses, ...tracking };
   },
 
   async saveItem(item: Partial<InventoryItem> & { name: string }): Promise<void> {
@@ -91,11 +107,14 @@ export const inventoryService = {
   async move(m: {
     itemId: string; locationId: string; kind: InventoryMoveKind; quantity: number;
     reason?: string; unitCost?: number | null; supplier?: string; reference?: string; note?: string; name?: string;
+    assignedTo?: string;
   }): Promise<void> {
     const { error } = await db.rpc('inventory_move', {
       p_item: m.itemId, p_location: m.locationId, p_kind: m.kind, p_quantity: m.quantity,
       p_reason: m.reason || null, p_unit_cost: m.unitCost ?? null, p_supplier: m.supplier || null,
       p_reference: m.reference || null, p_note: m.note || null, p_name: m.name || null,
+      // Sent only for check-outs, so adding stock and stock takes need nothing new in the database.
+      ...(m.kind === 'out' ? { p_assigned_to: m.assignedTo?.trim() || null } : {}),
     });
     if (error) throw new Error(error.message);
   },
@@ -107,6 +126,21 @@ export const inventoryService = {
       // Sent only when it is not the default, so a plain transfer needs nothing new in the database.
       ...(t.condition && t.condition !== 'good' ? { p_condition: t.condition } : {}),
     });
+    if (error) throw new Error(error.message);
+  },
+
+  /** Checks items back in against the check-out they left on; Bad ones stay on record against the person. */
+  async returnItems(r: { checkoutId: string; good: number; bad: number; reason?: string; note?: string; name?: string }): Promise<void> {
+    const { error } = await db.rpc('inventory_return', {
+      p_checkout: r.checkoutId, p_good: r.good, p_bad: r.bad,
+      p_reason: r.reason?.trim() || null, p_note: r.note || null, p_name: r.name || null,
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  /** Closes what is still expected back on a check-out because it was used up. */
+  async closeCheckout(c: { checkoutId: string; note: string; name?: string }): Promise<void> {
+    const { error } = await db.rpc('inventory_close_checkout', { p_checkout: c.checkoutId, p_note: c.note, p_name: c.name || null });
     if (error) throw new Error(error.message);
   },
 

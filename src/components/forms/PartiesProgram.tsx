@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useClientAuth } from "@/hooks/useClientAuth";
 import SignUpBenefitsDialog from "@/components/SignUpBenefitsDialog";
@@ -86,6 +87,7 @@ const PartiesProgram = () => {
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
   const [selectedPartyOption, setSelectedPartyOption] = useState<(typeof partyOptions)[number] | null>(null);
   const { config: cmsConfig, isLoading, refresh } = usePartiesPageConfig();
+  const formText = resolveProgramFormText("parties", cmsConfig?.formConfig?.text);
 
   const pricing = cmsConfig?.pricing;
   const schema = useMemo(() => pricing ? buildPartySchema(pricing) : null, [pricing]);
@@ -341,12 +343,12 @@ const PartiesProgram = () => {
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
               <div>
                 <Label className="text-base font-medium">
-                  Occasion (optional)
+                  {formText.occasionOptional}
                 </Label>
                 <Select value={watch("occasion") || "birthday"} onValueChange={(value) => setValue("occasion", value as PartiesFormData["occasion"])}>
                   <SelectTrigger className="mt-2">
                     <SelectValue
-                      placeholder="Select occasion"
+                      placeholder={formText.selectOccasionPlaceholder}
                     />
                   </SelectTrigger>
                   <SelectContent>
@@ -361,21 +363,21 @@ const PartiesProgram = () => {
 
               <div>
                 <Label htmlFor="parentName" className="text-base font-medium">
-                  Organizer Name *
+                  {formText.organizerName} *
                   {autoFilledFields.has("parentName") && <AutoFilledBadge />}
                 </Label>
                 <Input
                   id="parentName"
                   {...register("parentName")}
                   className="mt-2"
-                  placeholder="Enter your full name"
+                  placeholder={formText.enterYourFullNamePlaceholder}
                 />
                 {errors.parentName && <p className="text-destructive text-sm mt-1">{errors.parentName.message}</p>}
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <Label className="text-base font-medium">Children Information *</Label>
+                  <Label className="text-base font-medium">{formText.childrenInformation} *</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -391,7 +393,7 @@ const PartiesProgram = () => {
                   {childrenFields.map((field, index) => (
                     <div key={field.id} className="border rounded-lg p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-medium text-sm">{index === 0 ? "Birthday child" : `Child ${index + 1}`}</h4>
+                        <h4 className="font-medium text-sm">{index === 0 ? formText.birthdayChildHeading : `${formText.childHeading} ${index + 1}`}</h4>
                         {childrenFields.length > 1 && (
                           <Button type="button" variant="destructive" size="sm" onClick={() => removeChild(index)}>
                             <Trash2 className="w-4 h-4" />
@@ -400,11 +402,11 @@ const PartiesProgram = () => {
                       </div>
 
                       <div>
-                        <Label className="text-sm">Child Name</Label>
+                        <Label className="text-sm">{formText.childName}</Label>
                         <Input
                           {...register(`children.${index}.childName`)}
                           className="mt-1"
-                          placeholder="Enter child's full name"
+                          placeholder={formText.enterChildSFullNamePlaceholder}
                         />
                         {errors.children?.[index]?.childName && (
                           <p className="text-destructive text-sm mt-1">{errors.children[index]?.childName?.message}</p>
@@ -416,8 +418,8 @@ const PartiesProgram = () => {
                         control={control}
                         render={({ field }) => (
                           <DatePickerField
-                            label="Date of Birth"
-                            placeholder="Select date of birth"
+                            label={formText.dateOfBirthLabel}
+                            placeholder={formText.selectDateOfBirthPlaceholder}
                             value={field.value}
                             onChange={field.onChange}
                             error={errors.children?.[index]?.dateOfBirth?.message}
@@ -427,11 +429,11 @@ const PartiesProgram = () => {
                       />
 
                       <div>
-                        <Label className="text-sm">Medical or allergy notes (optional)</Label>
+                        <Label className="text-sm">{formText.medicalOrAllergyNotesOptional}</Label>
                         <Input
                           {...register(`children.${index}.specialNeeds`)}
                           className="mt-1"
-                          placeholder="Allergies, medical conditions, etc."
+                          placeholder={formText.allergiesMedicalConditionsEtcPlaceholder}
                         />
                       </div>
                     </div>
@@ -443,13 +445,13 @@ const PartiesProgram = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div><Label htmlFor="childrenCount">Number of children *</Label><Input id="childrenCount" type="number" min={1} {...register("childrenCount")} className="mt-2" />{errors.childrenCount && <p className="text-sm text-destructive">{errors.childrenCount.message}</p>}</div>
-                <div><Label htmlFor="adultsBilled">Adults to add to the bill (optional)</Label><Input id="adultsBilled" type="number" min={0} {...register("adultsBilled")} className="mt-2" />{errors.adultsBilled && <p className="text-sm text-destructive">{errors.adultsBilled.message}</p>}</div>
+                <div><Label htmlFor="childrenCount">{formText.numberOfChildren} *</Label><Input id="childrenCount" type="number" min={1} {...register("childrenCount")} className="mt-2" />{errors.childrenCount && <p className="text-sm text-destructive">{errors.childrenCount.message}</p>}</div>
+                <div><Label htmlFor="adultsBilled">{formText.adultsToAddToTheBillOptional}</Label><Input id="adultsBilled" type="number" min={0} {...register("adultsBilled")} className="mt-2" />{errors.adultsBilled && <p className="text-sm text-destructive">{errors.adultsBilled.message}</p>}</div>
               </div>
               <div>
-                <Label>Package *</Label>
+                <Label>{formText.package} *</Label>
                 <Select value={selectedPackage || ""} onValueChange={(v) => setValue("packageType", v as PartiesFormData["packageType"], { shouldValidate: true })}>
-                  <SelectTrigger aria-label="Package" className="mt-2"><SelectValue placeholder="Select package" /></SelectTrigger>
+                  <SelectTrigger aria-label={formText.packageLabel} className="mt-2"><SelectValue placeholder={formText.selectPackagePlaceholder} /></SelectTrigger>
                   <SelectContent>{packageOptions.map((p) => <SelectItem key={p.key} value={p.key}>{partyPackageLabel(p, ageBand)}</SelectItem>)}</SelectContent>
                 </Select>
                 <p className="text-sm text-muted-foreground mt-1">{ageBand === "toddler" ? "2 and under" : ageBand === "teen" ? "16+ years" : ageBand === "child" ? "3–15 years" : "Birthday child's age on the party date"}</p>
@@ -457,10 +459,10 @@ const PartiesProgram = () => {
               </div>
 
               <div>
-                <Label className="text-base font-medium">Event Timing *</Label>
+                <Label className="text-base font-medium">{formText.eventTiming} *</Label>
                 <Select value={watch("eventTiming") || "day"} onValueChange={(value) => setValue("eventTiming", value as PartiesFormData["eventTiming"], { shouldValidate: true })}>
                   <SelectTrigger className="mt-2">
-                    <SelectValue placeholder="Select event timing" />
+                    <SelectValue placeholder={formText.selectEventTimingPlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="day">During the Day</SelectItem>
@@ -476,8 +478,8 @@ const PartiesProgram = () => {
                 control={control}
                 render={({ field }) => (
                   <DatePickerField
-                    label="Event Date"
-                    placeholder="Select event date"
+                    label={formText.eventDateLabel}
+                    placeholder={formText.selectEventDatePlaceholder}
                     value={field.value}
                     onChange={field.onChange}
                     error={errors.eventDate?.message}
@@ -492,7 +494,7 @@ const PartiesProgram = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="startTime" className="text-base font-medium">
-                    Start Time *
+                    {formText.startTime} *
                   </Label>
                   <Input id="startTime" type="time" {...register("startTime")} className="mt-2" />
                   {errors.startTime && <p className="text-destructive text-sm mt-1">{errors.startTime.message}</p>}
@@ -500,7 +502,7 @@ const PartiesProgram = () => {
 
                 <div>
                   <Label htmlFor="endTime" className="text-base font-medium">
-                    End Time *
+                    {formText.endTime} *
                   </Label>
                   <Input id="endTime" type="time" {...register("endTime")} className="mt-2" />
                   {errors.endTime && <p className="text-destructive text-sm mt-1">{errors.endTime.message}</p>}
@@ -508,13 +510,13 @@ const PartiesProgram = () => {
               </div>
 
               <div>
-                <Label className="text-base font-medium">Location *</Label>
+                <Label className="text-base font-medium">{formText.location} *</Label>
                 <Select
                   value={selectedLocation ?? ""}
                   onValueChange={(value) => setValue("location", value as PartiesFormData["location"], { shouldValidate: true })}
                 >
-                  <SelectTrigger className="mt-2" aria-label="Location">
-                    <SelectValue placeholder="Select location" />
+                  <SelectTrigger className="mt-2" aria-label={formText.locationLabel}>
+                    <SelectValue placeholder={formText.selectLocationPlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {pricing.venues.map((v) => <SelectItem key={v.key} value={v.key}>{v.label}</SelectItem>)}
@@ -526,14 +528,14 @@ const PartiesProgram = () => {
               {selectedLocation === OTHER_LOCATION && (
                 <div>
                   <Label htmlFor="customLocation" className="text-base font-medium">
-                    Your preferred location *
+                    {formText.yourPreferredLocation} *
                   </Label>
                   <Input
                     id="customLocation"
                     {...register("customLocation")}
                     maxLength={CUSTOM_LOCATION_MAX}
                     className="mt-2"
-                    placeholder="Venue name, area or address"
+                    placeholder={formText.venueNameAreaOrAddressPlaceholder}
                   />
                   <p className="text-sm text-muted-foreground mt-1">
                     Our team will contact you to confirm we can host at this venue.
@@ -543,7 +545,7 @@ const PartiesProgram = () => {
               )}
 
               <div>
-                <Label className="text-base font-medium">Extras</Label>
+                <Label className="text-base font-medium">{formText.extras}</Label>
                 <div className="mt-3 space-y-3">{pricing.extras.map((extra) => (
                   <div key={extra.key} className="flex items-center gap-3">
                     <Checkbox id={`extra-${extra.key}`} checked={selectedExtras.includes(extra.key)}
@@ -554,8 +556,8 @@ const PartiesProgram = () => {
                 ))}</div>
                 {errors.extras && <p className="text-sm text-destructive">{errors.extras.message}</p>}
               </div>
-              <div className="border rounded-lg p-4 bg-primary/5" aria-label="Party estimate">
-                <h4 className="font-semibold mb-2">Price estimate</h4>
+              <div className="border rounded-lg p-4 bg-primary/5" aria-label={formText.partyEstimateLabel}>
+                <h4 className="font-semibold mb-2">{formText.priceEstimate}</h4>
                 {estimate?.calculatedTotal !== null && estimate?.calculatedTotal !== undefined ? <>
                   <p className="text-xl font-bold text-primary">{formatKes(estimate.calculatedTotal)} <span className="text-sm font-normal text-muted-foreground">(about US${partyUsd(estimate.calculatedTotal, pricing)})</span></p>
                   <p className="text-sm">{estimate.children} children × {formatKes(estimate.ratePerChild || 0)} per child</p>
@@ -569,16 +571,16 @@ const PartiesProgram = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="email" className="text-base font-medium">
-                    Email *{autoFilledFields.has("email") && <AutoFilledBadge />}
+                    {formText.email} *{autoFilledFields.has("email") && <AutoFilledBadge />}
                   </Label>
-                  <Input id="email" type="email" {...register("email")} className="mt-2" placeholder="your@email.com" />
+                  <Input id="email" type="email" {...register("email")} className="mt-2" placeholder={formText.yourEmailComPlaceholder} />
                   {errors.email && <p className="text-destructive text-sm mt-1">{errors.email.message}</p>}
                 </div>
                 <div>
                   <Label htmlFor="phone" className="text-base font-medium">
-                    Phone *{autoFilledFields.has("phone") && <AutoFilledBadge />}
+                    {formText.phone} *{autoFilledFields.has("phone") && <AutoFilledBadge />}
                   </Label>
-                  <Input id="phone" {...register("phone")} className="mt-2" placeholder="+254 114 705763" />
+                  <Input id="phone" {...register("phone")} className="mt-2" placeholder={formText.phonePlaceholder} />
                   {errors.phone && <p className="text-destructive text-sm mt-1">{errors.phone.message}</p>}
                 </div>
               </div>

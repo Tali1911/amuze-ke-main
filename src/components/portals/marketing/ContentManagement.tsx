@@ -40,6 +40,14 @@ import { defaultCampFormConfigs } from '@/utils/defaultCampConfigs';
 import HomeSectionEditor from './editors/HomeSectionEditor';
 import LivePreviewPanel from './LivePreviewPanel';
 import SortableHomeSections from './SortableHomeSections';
+/** Forms-tab cards whose public form reads its wording from the page editor instead. */
+const PAGE_FORM_EDITORS: Record<string, 'homeschooling-page' | 'school-adventures-page' | 'team-building-page' | 'parties-page'> = {
+  'homeschooling-form': 'homeschooling-page',
+  'school-experience-form': 'school-adventures-page',
+  'team-building-form': 'team-building-page',
+  'parties-form': 'parties-page',
+};
+
 type EditorType = 'hero' | 'program' | 'announcement' | 'testimonial' | 'team' | 'settings' | 'about' | 'service' | 'camp-page' | 'camp-form' | 'little-forest' | 'weekend-tamasha' | 'program-form' | 'activity-detail' | 'legal-terms' | 'legal-privacy' | 'parties-page' | 'team-building-page' | 'experience-page' | 'school-adventures-page' | 'homeschooling-page' | 'kenyan-experiences-page' | 'blog-post' | 'home-section' | null;
 
 const CAMP_FORM_OPTIONS = [
@@ -93,6 +101,7 @@ const ContentManagement = () => {
   const [blogPosts, setBlogPosts] = useState<ContentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeEditor, setActiveEditor] = useState<EditorType>(null);
+  const [editorTab, setEditorTab] = useState<string | undefined>(undefined);
   const [editingItem, setEditingItem] = useState<any>(null);
   useEffect(() => {
     loadAllContent();
@@ -223,6 +232,7 @@ const ContentManagement = () => {
   };
   const closeEditor = () => {
     setActiveEditor(null);
+    setEditorTab(undefined);
     setEditingItem(null);
   };
   // Landing-page activities that have no hero slide leading to their page yet.
@@ -873,6 +883,13 @@ const ContentManagement = () => {
                       </CardHeader>
                       <CardContent>
                         <Button variant="outline" size="sm" className="w-full" onClick={() => {
+                    // These four public forms take their wording from the page editor, so open that at its Form tab.
+                    const pageEditor = PAGE_FORM_EDITORS[form.slug];
+                    if (pageEditor) {
+                      setEditorTab('form');
+                      setActiveEditor(pageEditor);
+                      return;
+                    }
                     setActiveEditor('program-form');
                     setEditingItem(form.slug);
                   }}>
@@ -1056,15 +1073,15 @@ const ContentManagement = () => {
 
       {activeEditor === 'legal-privacy' && <LegalPageEditor pageType="privacy" isOpen={true} onClose={closeEditor} onSave={handleSave} />}
 
-      {activeEditor === 'parties-page' && <PartiesPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
+      {activeEditor === 'parties-page' && <PartiesPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} initialTab={editorTab} />}
 
-      {activeEditor === 'team-building-page' && <TeamBuildingEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
+      {activeEditor === 'team-building-page' && <TeamBuildingEditor isOpen={true} onClose={closeEditor} onSave={handleSave} initialTab={editorTab} />}
 
       {activeEditor === 'experience-page' && <ExperiencePageEditor isOpen={true} onClose={closeEditor} experienceSlug={editingItem} onSave={handleSave} />}
 
-      {activeEditor === 'school-adventures-page' && <SchoolAdventuresPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
+      {activeEditor === 'school-adventures-page' && <SchoolAdventuresPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} initialTab={editorTab} />}
 
-      {activeEditor === 'homeschooling-page' && <HomeschoolingPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
+      {activeEditor === 'homeschooling-page' && <HomeschoolingPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} initialTab={editorTab} />}
 
       {activeEditor === 'kenyan-experiences-page' && <KenyanExperiencesPageEditor isOpen={true} onClose={closeEditor} onSave={handleSave} />}
 

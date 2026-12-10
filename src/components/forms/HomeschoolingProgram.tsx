@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useClientAuth } from "@/hooks/useClientAuth";
 import SignUpBenefitsDialog from "@/components/SignUpBenefitsDialog";
@@ -91,6 +92,7 @@ const HomeschoolingProgram = () => {
   const [showBenefitsDialog, setShowBenefitsDialog] = useState(false);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
   const { config, isLoading, refresh } = useHomeschoolingPageConfig();
+  const formText = resolveProgramFormText("homeschooling", config?.formConfig?.text);
 
   const [showQRModal, setShowQRModal] = useState(false);
   const [registrationResult, setRegistrationResult] = useState<CampRegistration | null>(null);
@@ -570,7 +572,7 @@ const HomeschoolingProgram = () => {
 
           {/* Registration Form */}
           <Card className="p-8 lg:sticky lg:top-8">
-            <h3 className="text-2xl font-bold text-primary mb-6">Register Now</h3>
+            <h3 className="text-2xl font-bold text-primary mb-6">{formText.formHeading}</h3>
 
             <SignUpBenefitsDialog open={showBenefitsDialog} onOpenChange={setShowBenefitsDialog} />
 
@@ -662,7 +664,7 @@ const HomeschoolingProgram = () => {
               {/* Half-day slot choice (Explorers) */}
               {selectedPackage?.sessionType === "half" && (
                 <div>
-                  <Label className="text-base font-medium">Preferred Time Slot *</Label>
+                  <Label className="text-base font-medium">{formText.preferredTimeSlot} *</Label>
                   <p className="text-sm text-muted-foreground mt-1">
                     Half-day sessions run 9:00 AM – 1:00 PM or 12:00 – 4:00 PM.
                   </p>
@@ -692,17 +694,17 @@ const HomeschoolingProgram = () => {
                   {fields.map((field, index) => (
                     <div key={field.id} className="border rounded-lg p-4 space-y-4">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-medium">Child {index + 1}</h4>
+                        <h4 className="font-medium">{formText.childHeading} {index + 1}</h4>
                         {fields.length > 1 && (
                           <Button type="button" variant="destructive" size="sm" onClick={() => remove(index)}>
                             <X className="h-4 w-4 mr-1" />
-                            Remove
+                            {formText.remove}
                           </Button>
                         )}
                       </div>
 
                       <div>
-                        <Label className="text-sm">Child Name</Label>
+                        <Label className="text-sm">{formText.childName}</Label>
                         <Input
                           {...register(`children.${index}.name`)}
                           placeholder={config?.formConfig?.fields?.childName?.placeholder || "Enter child's full name"}
@@ -718,8 +720,8 @@ const HomeschoolingProgram = () => {
                         control={control}
                         render={({ field: dobField }) => (
                           <DatePickerField
-                            label="Date of Birth"
-                            placeholder="Select date of birth"
+                            label={formText.dateOfBirthLabel}
+                            placeholder={formText.selectDateOfBirthPlaceholder}
                             value={dobField.value}
                             onChange={dobField.onChange}
                             error={errors.children?.[index]?.dateOfBirth?.message}
@@ -759,7 +761,7 @@ const HomeschoolingProgram = () => {
                               }
                               flatRate={sessionRate}
                               currency="KES"
-                              label="Select Session Dates"
+                              label={formText.selectSessionDatesLabel}
                               initialVisibleWeeks={4}
                             />
                           </div>
@@ -788,7 +790,7 @@ const HomeschoolingProgram = () => {
                     className="w-full"
                   >
                     <Plus className="h-4 w-4 mr-2" />
-                    Add Another Child
+                    {formText.addAnotherChild}
                   </Button>
                 </div>
                 {errors.children && typeof errors.children.message === "string" && (
@@ -804,7 +806,7 @@ const HomeschoolingProgram = () => {
               )}
 
               <div>
-                <Label className="text-base font-medium">Add-Ons</Label>
+                <Label className="text-base font-medium">{formText.addOns}</Label>
                 <div className="mt-3 space-y-3">
                   <div className="flex items-center space-x-3">
                     <Controller
@@ -814,7 +816,7 @@ const HomeschoolingProgram = () => {
                         <Checkbox id="transport" checked={field.value} onCheckedChange={field.onChange} />
                       )}
                     />
-                    <Label htmlFor="transport">Transport</Label>
+                    <Label htmlFor="transport">{formText.transport}</Label>
                   </div>
                   <div className="flex items-center space-x-3">
                     <Controller
@@ -824,20 +826,20 @@ const HomeschoolingProgram = () => {
                         <Checkbox id="meal" checked={field.value} onCheckedChange={field.onChange} />
                       )}
                     />
-                    <Label htmlFor="meal">Meal</Label>
+                    <Label htmlFor="meal">{formText.meal}</Label>
                   </div>
                 </div>
               </div>
 
               <div>
                 <Label htmlFor="allergies" className="text-base font-medium">
-                  Allergies (Optional)
+                  {formText.allergiesOptional}
                 </Label>
                 <Textarea
                   id="allergies"
                   {...register("allergies")}
                   className="mt-2"
-                  placeholder="Please list any allergies or dietary restrictions"
+                  placeholder={formText.pleaseListAnyAllergiesOrDietaryRestrictionsPlaceholder}
                   rows={2}
                 />
                 {errors.allergies && <p className="text-destructive text-sm mt-1">{errors.allergies.message}</p>}

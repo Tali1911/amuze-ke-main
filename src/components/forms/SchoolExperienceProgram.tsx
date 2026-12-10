@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import React, { useState, useEffect } from "react";
 import { useClientAuth } from '@/hooks/useClientAuth';
 import SignUpBenefitsDialog from '@/components/SignUpBenefitsDialog';
@@ -146,6 +147,7 @@ const SchoolExperienceProgram = () => {
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
   const [selectedProgram, setSelectedProgram] = useState<string | null>(null);
   const { config, isLoading, refresh } = useSchoolAdventuresPageConfig();
+  const formText = resolveProgramFormText("school-adventures", config?.formConfig?.text);
 
   // Listen for CMS updates
   useEffect(() => {
@@ -388,7 +390,7 @@ const SchoolExperienceProgram = () => {
 
           {/* Registration Form */}
           <Card className="p-8 sticky top-8">
-            <h3 className="text-2xl font-bold text-primary mb-6">School Registration</h3>
+            <h3 className="text-2xl font-bold text-primary mb-6">{formText.formHeading}</h3>
 
             <SignUpBenefitsDialog open={showBenefitsDialog} onOpenChange={setShowBenefitsDialog} />
 
@@ -418,22 +420,22 @@ const SchoolExperienceProgram = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="numberOfKids" className="text-base font-medium">
-                    Number of Kids *
+                    {formText.numberOfKids} *
                   </Label>
-                  <Input id="numberOfKids" {...register("numberOfKids")} className="mt-2" placeholder="e.g., 25" />
+                  <Input id="numberOfKids" {...register("numberOfKids")} className="mt-2" placeholder={formText.kidsCountPlaceholder} />
                   {errors.numberOfKids && <p className="text-destructive text-sm mt-1">{errors.numberOfKids.message}</p>}
                 </div>
                 <div>
                   <Label htmlFor="numberOfAdults" className="text-base font-medium">
-                    Number of Adults *
+                    {formText.numberOfAdults} *
                   </Label>
-                  <Input id="numberOfAdults" {...register("numberOfAdults")} className="mt-2" placeholder="e.g., 3" />
+                  <Input id="numberOfAdults" {...register("numberOfAdults")} className="mt-2" placeholder={formText.adultsCountPlaceholder} />
                   {errors.numberOfAdults && <p className="text-destructive text-sm mt-1">{errors.numberOfAdults.message}</p>}
                 </div>
               </div>
 
               <div>
-                <Label className="text-base font-medium mb-2 block">Age Ranges *</Label>
+                <Label className="text-base font-medium mb-2 block">{formText.ageRanges} *</Label>
                 <div className="space-y-3">
                   {ageRangeFields.map((field, index) => (
                     <div key={field.id} className="flex gap-3 items-start">
@@ -444,7 +446,7 @@ const SchoolExperienceProgram = () => {
                           render={({ field }) => (
                             <Select onValueChange={field.onChange} value={field.value}>
                               <SelectTrigger>
-                                <SelectValue placeholder="Select age range" />
+                                <SelectValue placeholder={formText.selectAgeRangePlaceholder} />
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="6-8">6-8 years</SelectItem>
@@ -473,7 +475,7 @@ const SchoolExperienceProgram = () => {
                     className="w-full"
                   >
                     <Plus className="h-4 w-4 mr-2" />
-                    Add Another Age Range
+                    {formText.addAnotherAgeRange}
                   </Button>
                   {errors.ageRanges && typeof errors.ageRanges.message === "string" && (
                     <p className="text-destructive text-sm mt-1">{errors.ageRanges.message}</p>
@@ -534,7 +536,7 @@ const SchoolExperienceProgram = () => {
                     className="w-full"
                   >
                     <Plus className="h-4 w-4 mr-2" />
-                    Add Another Date
+                    {formText.addAnotherDate}
                   </Button>
                   {errors.preferredDates && typeof errors.preferredDates.message === "string" && (
                     <p className="text-destructive text-sm mt-1">{errors.preferredDates.message}</p>
@@ -543,10 +545,10 @@ const SchoolExperienceProgram = () => {
               </div>
 
               <div>
-                <Label className="text-base font-medium">Location *</Label>
+                <Label className="text-base font-medium">{formText.location} *</Label>
                 <Select onValueChange={value => setValue("location", value as any)}>
                   <SelectTrigger className="mt-2">
-                    <SelectValue placeholder="Select location" />
+                    <SelectValue placeholder={formText.selectLocationPlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="karura-gate-f">Karura Gate F</SelectItem>
@@ -573,36 +575,36 @@ const SchoolExperienceProgram = () => {
                 </div>
                 <div>
                   <Label htmlFor="numberOfTeachers" className="text-base font-medium">
-                    No. of Teachers *
+                    {formText.noOfTeachers} *
                   </Label>
-                  <Input id="numberOfTeachers" {...register("numberOfTeachers")} className="mt-2" placeholder="Total teachers" />
+                  <Input id="numberOfTeachers" {...register("numberOfTeachers")} className="mt-2" placeholder={formText.totalTeachersPlaceholder} />
                   {errors.numberOfTeachers && <p className="text-destructive text-sm mt-1">{errors.numberOfTeachers.message}</p>}
                 </div>
               </div>
 
               <div>
-                <Label className="text-base font-medium">Add-Ons</Label>
+                <Label className="text-base font-medium">{formText.addOns}</Label>
                 <div className="mt-3 space-y-3">
                   <div className="flex items-center space-x-3">
                     <Checkbox id="transport" {...register("transport")} />
-                    <Label htmlFor="transport">Transport</Label>
+                    <Label htmlFor="transport">{formText.transport}</Label>
                   </div>
                   <div className="flex items-center space-x-3">
                     <Checkbox id="catering" {...register("catering")} />
-                    <Label htmlFor="catering">Catering</Label>
+                    <Label htmlFor="catering">{formText.catering}</Label>
                   </div>
                 </div>
               </div>
 
               <div>
                 <Label htmlFor="specialNeeds" className="text-base font-medium">
-                  Special Needs (Optional)
+                  {formText.specialNeedsOptional}
                 </Label>
                 <Textarea 
                   id="specialNeeds" 
                   {...register("specialNeeds")} 
                   className="mt-2" 
-                  placeholder="Any special requirements or considerations" 
+                  placeholder={formText.anySpecialRequirementsOrConsiderationsPlaceholder}
                   rows={3} 
                 />
               </div>

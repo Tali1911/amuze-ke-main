@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import { useState, useEffect, useCallback } from 'react';
 import { cmsService } from '@/services/cmsService';
 
@@ -18,6 +19,7 @@ export interface SchoolAdventuresPageConfig {
   featuredImage: string;
   programs: SchoolAdventuresProgram[];
   formConfig: {
+    text: Record<string, string>;
     fields: Record<string, { label: string; placeholder?: string; helpText?: string }>;
     buttons: Record<string, string>;
     messages: Record<string, string>;
@@ -72,6 +74,7 @@ const defaultConfig: SchoolAdventuresPageConfig = {
   featuredImage: '',
   programs: defaultPrograms,
   formConfig: {
+    text: resolveProgramFormText("school-adventures"),
     fields: {
       schoolName: { label: 'School Name', placeholder: 'Enter your school name' },
       numberOfStudents: { label: 'Number of Students', placeholder: 'Estimated number' },
@@ -96,6 +99,28 @@ const defaultConfig: SchoolAdventuresPageConfig = {
   metaDescription: 'Curriculum-aligned outdoor education programs for schools. Forest days, field trips, industrial visits, and overnight camps.'
 };
 
+export const SCHOOL_ADVENTURES_DEFAULT_CONFIG = defaultConfig;
+
+/**
+ * The one rule for turning the saved CMS entry into what the public page shows.
+ * The page and its editor both call it, so the editor always opens on the live content.
+ */
+export const mergeSchoolAdventuresConfig = (savedConfig: unknown): SchoolAdventuresPageConfig => {
+  if (!savedConfig || typeof savedConfig !== 'object') return defaultConfig;
+  // Older saves nested a second copy under "pageConfig"; it was never read, so drop it.
+  const { pageConfig: _nested, ...saved } = savedConfig as Partial<SchoolAdventuresPageConfig> & { pageConfig?: unknown };
+  return {
+    ...defaultConfig, ...saved,
+    formConfig: {
+      ...defaultConfig.formConfig, ...saved.formConfig,
+      text: resolveProgramFormText("school-adventures", saved.formConfig?.text),
+      fields: { ...defaultConfig.formConfig.fields, ...saved.formConfig?.fields },
+      buttons: { ...defaultConfig.formConfig.buttons, ...saved.formConfig?.buttons },
+      messages: { ...defaultConfig.formConfig.messages, ...saved.formConfig?.messages },
+    },
+  };
+};
+
 export const useSchoolAdventuresPageConfig = () => {
   const [config, setConfig] = useState<SchoolAdventuresPageConfig | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -108,11 +133,7 @@ export const useSchoolAdventuresPageConfig = () => {
       
       const content = await cmsService.getContentBySlug('school-adventures-page', 'experience_page');
       
-      if (content?.metadata?.pageConfig) {
-        setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
-      } else {
-        setConfig(defaultConfig);
-      }
+      setConfig(mergeSchoolAdventuresConfig(content?.metadata?.pageConfig));
     } catch (err) {
       console.error('Error loading school adventures config:', err);
       setError('Failed to load configuration');

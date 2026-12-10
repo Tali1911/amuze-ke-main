@@ -108,7 +108,7 @@ export const InventoryImportDialog: React.FC<{
         <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-12">
           <DialogTitle>Import spreadsheet</DialogTitle>
           <DialogDescription>
-            Upload the stock workbook with one sheet per location. Nothing is saved until you press Apply, and an item that is not on a sheet is left as it is.
+            Upload the Master Inventory Register, or the older workbook with one sheet per location. Choose the location each sheet belongs to; the Summary, Priced Items and Notes sheets are reports and are not imported. Nothing is saved until you press Apply, and an item that is not on a sheet is left as it is.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
@@ -163,7 +163,7 @@ export const InventoryImportDialog: React.FC<{
                       const others = (sheetCounts.get(normalizeItemName(line.row.name)) || []).filter(n => n !== v.sheet.name);
                       const also = others.length ? `Same item as on ${[...new Set(others)].join(', ')}` : '';
                       const unit = line.row.unit && line.row.unit !== 'pcs' ? `Counted in ${line.row.unit}` : '';
-                      return [also, unit].filter(Boolean).join(' · ') || undefined;
+                      return [line.row.category, also, unit].filter(Boolean).join(' · ') || undefined;
                     }} />
                 )}
               </TabsContent>

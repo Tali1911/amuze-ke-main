@@ -1,3 +1,4 @@
+import { ProgramFormTextEditor } from "./ProgramFormTextEditor";
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -336,6 +337,10 @@ export const WeekendTamashaEditor: React.FC<WeekendTamashaEditorProps> = ({ isOp
             </TabsContent>
 
             <TabsContent value="form" className="space-y-4 pt-4">
+            <ProgramFormTextEditor
+              value={config.formConfig.text}
+              onChange={(text) => setConfig({ ...config, formConfig: { ...config.formConfig, text } })}
+            />
               <RowListEditor
                 title="Age Ranges"
                 rows={config.ageOptions}

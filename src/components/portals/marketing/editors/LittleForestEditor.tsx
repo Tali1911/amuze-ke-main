@@ -1,3 +1,4 @@
+import { ProgramFormTextEditor } from "./ProgramFormTextEditor";
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cmsService } from '@/services/cmsService';
-import { defaultPageConfig, LittleForestPageConfig, ScheduleItem, SpecialFeature } from '@/hooks/useLittleForestConfig';
+import { defaultPageConfig, mergeLittleForestPageConfig, LittleForestPageConfig, ScheduleItem, SpecialFeature } from '@/hooks/useLittleForestConfig';
 import { MultiDatePicker } from '@/components/forms/MultiDatePicker';
 import MediaUploader from './MediaUploader';
 
@@ -36,7 +37,7 @@ export const LittleForestEditor: React.FC<LittleForestEditorProps> = ({ isOpen, 
       // Try new format first
       const data = await cmsService.getContentBySlug('little-forest-page', 'experience_page');
       if (data?.metadata?.pageConfig) {
-        setConfig({ ...defaultPageConfig, ...data.metadata.pageConfig });
+        setConfig(mergeLittleForestPageConfig(data.metadata.pageConfig));
       } else {
         // Try legacy format
         const legacyData = await cmsService.getContentBySlug('little-forest-form');
@@ -368,6 +369,10 @@ export const LittleForestEditor: React.FC<LittleForestEditorProps> = ({ isOpen, 
 
             {/* Form Config Tab */}
             <TabsContent value="form" className="space-y-4 pt-4">
+            <ProgramFormTextEditor
+              value={config.formConfig.text}
+              onChange={(text) => setConfig({ ...config, formConfig: { ...config.formConfig, text } })}
+            />
               <Card>
                 <CardHeader><CardTitle className="text-lg">Form Field Labels</CardTitle></CardHeader>
                 <CardContent className="space-y-4">

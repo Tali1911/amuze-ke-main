@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import { useState, useEffect, useCallback } from 'react';
 import { cmsService } from '@/services/cmsService';
 import { DEFAULT_TAMASHA_OPTIONS, mergeTamashaOptions, TamashaOption } from '@/utils/weekendTamasha';
@@ -9,6 +10,7 @@ export interface TamashaYearTheme { period: string; theme: string; description: 
 export interface TamashaFaq { question: string; answer: string }
 
 export interface WeekendTamashaConfig {
+  formConfig: { text: Record<string, string> };
   title: string;
   subtitle: string;
   /** Short answer shown directly under the page heading. */
@@ -43,6 +45,7 @@ export interface WeekendTamashaConfig {
 }
 
 export const defaultWeekendTamashaConfig: WeekendTamashaConfig = {
+  formConfig: { text: resolveProgramFormText("weekend-tamasha") },
   title: 'Weekend Tamasha: a new outdoor adventure every weekend',
   subtitle: 'Saturdays & Sundays · 9:00 am – 5:00 pm · Ages 4–15',
   quickAnswer:
@@ -142,6 +145,7 @@ export function mergeWeekendTamashaConfig(saved?: Partial<WeekendTamashaConfig> 
   return {
     ...base,
     ...saved,
+    formConfig: { text: resolveProgramFormText("weekend-tamasha", saved.formConfig?.text) },
     gallery: list(saved.gallery, base.gallery),
     quickFacts: list(saved.quickFacts, base.quickFacts),
     howItWorks: list(saved.howItWorks, base.howItWorks),

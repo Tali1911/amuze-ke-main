@@ -1,3 +1,4 @@
+import { resolveProgramFormText } from "@/lib/programFormText";
 import { useState, useEffect, useCallback } from "react";
 import { cmsService } from "@/services/cmsService";
 import { DEFAULT_TB_PRICING, TeamBuildingPricing, normalizeTbPricing } from "@/utils/teamBuildingPricing";
@@ -58,6 +59,7 @@ export interface TeamBuildingPageConfig {
   content: TeamBuildingContent;
   pricing: TeamBuildingPricing;
   formConfig: {
+    text: Record<string, string>;
     formTitle: string;
     ctaText: string;
     buttons: Record<string, string>;
@@ -305,6 +307,7 @@ export const defaultTeamBuildingConfig: TeamBuildingPageConfig = {
   },
   pricing: DEFAULT_TB_PRICING,
   formConfig: {
+    text: resolveProgramFormText("team-building"),
     formTitle: "Plan Your Team Building Day",
     ctaText: "Book",
     buttons: {
@@ -344,6 +347,7 @@ export const mergeTeamBuildingConfig = (saved: unknown): TeamBuildingPageConfig 
     formConfig: {
       ...base.formConfig,
       ...(s.formConfig || {}),
+      text: resolveProgramFormText("team-building", s.formConfig?.text),
       buttons: { ...base.formConfig.buttons, ...(s.formConfig?.buttons || {}) },
       messages: { ...base.formConfig.messages, ...(s.formConfig?.messages || {}) },
     },

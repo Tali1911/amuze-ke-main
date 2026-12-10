@@ -1,3 +1,4 @@
+import { ProgramFormTextEditor } from "./ProgramFormTextEditor";
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -11,108 +12,30 @@ import { toast } from 'sonner';
 import { cmsService } from '@/services/cmsService';
 import { supabase } from '@/integrations/supabase/client';
 import MediaUploader from './MediaUploader';
+import {
+  SCHOOL_ADVENTURES_DEFAULT_CONFIG,
+  mergeSchoolAdventuresConfig,
+  SchoolAdventuresPageConfig,
+  SchoolAdventuresProgram,
+} from '@/hooks/useSchoolAdventuresPageConfig';
 
-interface SchoolAdventuresProgram {
-  id: string;
-  title: string;
-  tagline: string;
-  icon: string;
-  description: string;
-  features: string[];
-  examples: string[];
-}
-
-interface SchoolAdventuresConfig {
-  title: string;
-  subtitle: string;
-  description: string;
-  featuredImage: string;
-  programs: SchoolAdventuresProgram[];
-  formConfig: {
-    fields: Record<string, { label: string; placeholder?: string; helpText?: string }>;
-    buttons: Record<string, string>;
-    messages: Record<string, string>;
-  };
-  metaTitle: string;
-  metaDescription: string;
-}
+type SchoolAdventuresConfig = SchoolAdventuresPageConfig;
 
 interface SchoolAdventuresPageEditorProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: () => Promise<void>;
+  /** Tab to open on, e.g. "form" when opened from the Forms list. */
+  initialTab?: string;
 }
 
-const defaultPrograms: SchoolAdventuresProgram[] = [
-  {
-    id: 'forest-days',
-    title: 'Forest Days',
-    tagline: 'Nature-based learning',
-    icon: 'Trees',
-    description: 'Regular forest school sessions that bring classroom lessons to life in a natural setting.',
-    features: ['Nature walks', 'Outdoor classrooms', 'Wildlife observation', 'Plant identification'],
-    examples: ['Weekly nature club', 'Science field studies', 'Art in nature']
-  },
-  {
-    id: 'field-trips',
-    title: 'Field Trips',
-    tagline: 'Educational adventures',
-    icon: 'MapPin',
-    description: 'Day excursions to various natural and cultural sites across Kenya.',
-    features: ['Guided tours', 'Educational activities', 'Transport included', 'Curriculum aligned'],
-    examples: ['National parks', 'Museums', 'Cultural centers']
-  },
-  {
-    id: 'industrial-visits',
-    title: 'Industrial Visits',
-    tagline: 'Real-world learning',
-    icon: 'Building2',
-    description: 'Visits to farms, factories, and businesses to understand how things work.',
-    features: ['Factory tours', 'Farm visits', 'Career exposure', 'Interactive learning'],
-    examples: ['Dairy farms', 'Manufacturing plants', 'Tech companies']
-  },
-  {
-    id: 'sleep-away-camps',
-    title: 'Sleep-Away Camps',
-    tagline: 'Overnight adventures',
-    icon: 'Tent',
-    description: 'Multi-day camping experiences with outdoor skills, team building, and adventure.',
-    features: ['Overnight camping', 'Adventure activities', 'Team challenges', 'Campfire programs'],
-    examples: ['2-3 day camps', 'End of term camps', 'Leadership retreats']
-  }
-];
-
-const defaultConfig: SchoolAdventuresConfig = {
-  title: 'School Adventures',
-  subtitle: '(Ages 6-17 years)',
-  description: 'Transform your school\'s outdoor learning with our comprehensive adventure programs.',
-  featuredImage: '',
-  programs: defaultPrograms,
-  formConfig: {
-    fields: {
-      schoolName: { label: 'School Name', placeholder: 'Enter your school name' },
-      numberOfStudents: { label: 'Number of Students', placeholder: 'Estimated number' },
-      programType: { label: 'Program Type', placeholder: 'Select a program' },
-      preferredDates: { label: 'Preferred Dates', placeholder: 'Select dates' },
-      contactPerson: { label: 'Contact Person', placeholder: 'Name of coordinator' },
-      email: { label: 'Email Address', placeholder: 'School or coordinator email' },
-      phone: { label: 'Phone Number', placeholder: 'Contact number' }
-    },
-    buttons: { submit: 'Submit Enquiry', back: 'Back to Home' },
-    messages: {
-      successMessage: 'Thank you for your enquiry! We\'ll contact you within 24 hours.',
-      errorMessage: 'Failed to submit. Please try again.',
-      loadingMessage: 'Submitting...'
-    }
-  },
-  metaTitle: 'School Adventures | Amuse Kenya Outdoor Education',
-  metaDescription: 'Curriculum-aligned outdoor education programs for schools.'
-};
+const defaultConfig = SCHOOL_ADVENTURES_DEFAULT_CONFIG;
 
 export const SchoolAdventuresPageEditor: React.FC<SchoolAdventuresPageEditorProps> = ({
   isOpen,
   onClose,
-  onSave
+  onSave,
+  initialTab = 'content'
 }) => {
   const [config, setConfig] = useState<SchoolAdventuresConfig>(defaultConfig);
   const [isSaving, setIsSaving] = useState(false);
@@ -128,9 +51,7 @@ export const SchoolAdventuresPageEditor: React.FC<SchoolAdventuresPageEditorProp
     setIsLoading(true);
     try {
       const content = await cmsService.getContentBySlug('school-adventures-page', 'experience_page');
-      if (content?.metadata?.pageConfig) {
-        setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
-      }
+      setConfig(mergeSchoolAdventuresConfig(content?.metadata?.pageConfig));
     } catch (error) {
       console.error('Error loading config:', error);
     } finally {
@@ -236,7 +157,7 @@ export const SchoolAdventuresPageEditor: React.FC<SchoolAdventuresPageEditorProp
           <DialogDescription>Manage all content for the School Adventures registration page</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="content" className="w-full">
+        <Tabs defaultValue={initialTab} className="w-full">
           <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="content">Page Content</TabsTrigger>
             <TabsTrigger value="programs">Programs</TabsTrigger>
@@ -326,6 +247,10 @@ export const SchoolAdventuresPageEditor: React.FC<SchoolAdventuresPageEditorProp
           </TabsContent>
 
           <TabsContent value="form" className="space-y-4 pt-4">
+            <ProgramFormTextEditor
+              value={config.formConfig.text}
+              onChange={(text) => setConfig({ ...config, formConfig: { ...config.formConfig, text } })}
+            />
             <Card>
               <CardHeader><CardTitle className="text-lg">Form Field Labels</CardTitle></CardHeader>
               <CardContent className="space-y-4">

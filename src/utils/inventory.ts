@@ -1,16 +1,23 @@
 /** Inventory rules shared by the screen and its tests. Pure: no database or React imports. */
 
+/** The categories of the Master Inventory Register, in its order. */
 export const INVENTORY_CATEGORIES = [
-  'Activity equipment', 'Art & craft', 'Camping gear', 'First aid', 'Kitchen & snacks',
-  'Cleaning', 'Uniforms & merchandise', 'Office', 'Other',
+  'Safety & Protective Equipment', 'Arts, Crafts & Painting', 'Stationery & General Supplies',
+  'Orienteering & Navigation', 'Sports & Outdoor Equipment', 'Games & Recreational Equipment',
+  'General Equipment & Materials', 'Other',
 ] as const;
-export const INVENTORY_UNITS = ['pcs', 'sets', 'packs', 'boxes', 'kg', 'L', 'rolls'] as const;
+export const INVENTORY_UNITS = ['pcs', 'sets', 'pkt', 'kits', 'packs', 'boxes', 'kg', 'L', 'rolls'] as const;
 export const INVENTORY_OUT_REASONS = [
   'Camp / programme use', 'Party or event', 'Team building', 'Lost', 'Damaged / worn out', 'Other',
 ] as const;
 export const INVENTORY_LOSS_REASONS: readonly string[] = ['Lost', 'Damaged / worn out'];
+export const DAMAGED_REASON = 'Damaged / worn out';
+export const OTHER_REASON = 'Other';
+/** The reason saved for a check-out: "Other" always carries what staff typed. */
+export const checkoutReason = (reason: string, custom?: string): string =>
+  reason === OTHER_REASON ? `${OTHER_REASON}: ${(custom || '').trim()}` : reason;
 
-export type InventoryKind = 'in' | 'out' | 'adjust' | 'transfer_in' | 'transfer_out';
+export type InventoryKind = 'in' | 'out' | 'adjust' | 'transfer_in' | 'transfer_out' | 'return' | 'close';
 export type InventoryMoveKind = 'in' | 'out' | 'adjust';
 
 export interface InventoryLocation { id: string; name: string; is_active: boolean }
@@ -30,10 +37,15 @@ export interface InventoryTransaction {
   reference: string | null; note: string | null; transfer_id: string | null;
   logged_by_name: string | null; created_at: string;
   neutral_after?: number | null; bad_after?: number | null; batch_id?: string | null;
+  /** Who was given the items on a check-out; copied onto its returns. */
+  assigned_to?: string | null; expects_return?: boolean | null;
+  /** On a return or close: the check-out it belongs to and how much of it is accounted for. */
+  checkout_id?: string | null; settled_qty?: number | null; returned_bad?: number | null;
 }
 
 export const INVENTORY_KIND_LABELS: Record<InventoryKind, string> = {
-  in: 'Check in', out: 'Check out', adjust: 'Stock take', transfer_in: 'Transfer in', transfer_out: 'Transfer out',
+  in: 'New stock', out: 'Check out', adjust: 'Stock take', transfer_in: 'Transfer in', transfer_out: 'Transfer out',
+  return: 'Check in (return)', close: 'Closed check-out',
 };
 
 export type StockStatus = 'in' | 'low' | 'out';
@@ -85,6 +97,8 @@ export const stockTakeDifference = (current: number, counted: number): number =>
 export interface MoveInput {
   kind: InventoryMoveKind; itemId: string; locationId: string; quantity: number;
   reason?: string; note?: string; available: number;
+  /** Check-outs only: who is given the items, and what staff typed when the reason is "Other". */
+  assignedTo?: string; customReason?: string;
 }
 /** Returns a plain-worded problem, or null when the movement is allowed. */
 export const validateMove = (m: MoveInput): string | null => {
@@ -93,6 +107,9 @@ export const validateMove = (m: MoveInput): string | null => {
   if (!Number.isFinite(m.quantity) || m.quantity < 0) return 'Enter a valid quantity.';
   if (m.kind !== 'adjust' && m.quantity <= 0) return 'Enter a quantity above zero.';
   if (m.kind === 'out' && !m.reason?.trim()) return 'Choose a reason for checking out.';
+  if (m.kind === 'out' && m.reason === OTHER_REASON && !m.customReason?.trim()) return 'Type the reason for "Other".';
+  if (m.kind === 'out' && !m.assignedTo?.trim()) return 'Say who the items are assigned to.';
+  if (m.kind === 'out' && m.reason === DAMAGED_REASON && !m.note?.trim()) return 'Add a note describing the damage.';
   if (m.kind === 'out' && m.quantity > m.available) return `Only ${m.available} available at this location.`;
   if (m.kind === 'adjust' && !m.note?.trim()) return 'Add a note explaining the count.';
   return null;
@@ -112,10 +129,53 @@ export const validateTransfer = (t: TransferInput): string | null => {
 export const isLoss = (t: Pick<InventoryTransaction, 'kind' | 'reason'>): boolean =>
   t.kind === 'out' && INVENTORY_LOSS_REASONS.includes(t.reason || '');
 
+/** Units a movement lost or damaged: a written-off check-out, or the Bad part of a return. */
+export const lossQuantity = (t: Pick<InventoryTransaction, 'kind' | 'reason' | 'quantity' | 'returned_bad'>): number =>
+  isLoss(t) ? Math.abs(Number(t.quantity)) : t.kind === 'return' ? Number(t.returned_bad) || 0 : 0;
+
+// ---- Check-outs and returns: what leaves a location is expected back at that location ----
+
+export interface OpenCheckout {
+  checkout: InventoryTransaction;
+  quantity: number; returnedGood: number; returnedBad: number; usedUp: number;
+  /** Still expected back. */
+  outstanding: number;
+}
+
+/** Every check-out that expects a return, with what has come back so far. */
+export const checkoutLedger = (checkouts: InventoryTransaction[], settlements: InventoryTransaction[]): OpenCheckout[] =>
+  checkouts.filter(c => c.kind === 'out' && c.expects_return).map(checkout => {
+    const linked = settlements.filter(s => s.checkout_id === checkout.id);
+    const returns = linked.filter(s => s.kind === 'return');
+    const returnedBad = returns.reduce((n, s) => n + (Number(s.returned_bad) || 0), 0);
+    const returned = returns.reduce((n, s) => n + (Number(s.settled_qty) || 0), 0);
+    const usedUp = linked.filter(s => s.kind === 'close').reduce((n, s) => n + (Number(s.settled_qty) || 0), 0);
+    const quantity = Math.abs(Number(checkout.quantity));
+    return { checkout, quantity, returnedGood: returned - returnedBad, returnedBad, usedUp, outstanding: Math.max(quantity - returned - usedUp, 0) };
+  });
+
+/** Check-outs with something still expected back, optionally for one location. */
+export const outstandingCheckouts = (ledger: OpenCheckout[], locationId: string | null): OpenCheckout[] =>
+  ledger.filter(l => l.outstanding > 0 && (!locationId || l.checkout.location_id === locationId));
+
+export interface ReturnInput { checkoutId: string; outstanding: number; good: number; bad: number; reason?: string }
+/** Returns a plain-worded problem, or null when the return is allowed. */
+export const validateReturn = (r: ReturnInput): string | null => {
+  if (!r.checkoutId) return 'Choose the check-out these items are coming back from.';
+  if (![r.good, r.bad].every(n => Number.isFinite(n) && n >= 0)) return 'Enter numbers of zero or more.';
+  if (r.good + r.bad <= 0) return 'Enter how many came back.';
+  if (r.good + r.bad > r.outstanding) return `Only ${r.outstanding} still expected back from this check-out.`;
+  if (r.bad > 0 && !r.reason?.trim()) return 'Give the reason for the damage or wear.';
+  return null;
+};
+
 /** Turns a database refusal into words staff can act on. */
 export const inventoryErrorMessage = (raw: string | undefined): string => {
   const text = raw || '';
   const detail = text.includes(': ') ? text.slice(text.indexOf(': ') + 2) : '';
+  if (/assigned_to|expects_return|checkout_id|settled_qty|returned_bad|inventory_return|inventory_close_checkout|p_assigned_to/.test(text) && /does not exist|schema cache|PGRST20|Could not find/i.test(text)) {
+    return 'Check-out and return tracking is not set up in the database yet.';
+  }
   if (/qty_neutral|qty_bad|last_counted_at|inventory_bulk_count|inventory_set_condition|description/.test(text) && /does not exist|schema cache|PGRST20|Could not find/i.test(text)) {
     return 'The condition and bulk-update part of Inventory is not set up in the database yet.';
   }
@@ -175,7 +235,14 @@ export const conditionSplit = (quantity: number, good: unknown, neutral: unknown
 const UNIT_WORDS: Record<string, string> = {
   pc: 'pcs', pcs: 'pcs', piece: 'pcs', pieces: 'pcs', set: 'sets', sets: 'sets',
   pack: 'packs', packs: 'packs', packet: 'packs', packets: 'packs', box: 'boxes', boxes: 'boxes',
+  pkt: 'pkt', pkts: 'pkt', kit: 'kits', kits: 'kits',
   kg: 'kg', kgs: 'kg', l: 'L', litre: 'L', litres: 'L', liter: 'L', liters: 'L', roll: 'rolls', rolls: 'rolls',
+};
+
+/** Reads a Unit cell: known spellings map to the app's units, anything else is kept as written. */
+export const parseUnitCell = (value: unknown): string | undefined => {
+  const text = String(value ?? '').trim();
+  return text ? UNIT_WORDS[text.toLowerCase()] ?? text : undefined;
 };
 
 /** Reads a QUANTITY cell: 24, "24" or "2 PACKS" (2, unit packs). Words such as "AVAILABLE" give null. */
@@ -201,6 +268,9 @@ export interface CountRow {
   /** What the QUANTITY cell said when it could not be read as a number. */
   quantityText?: string;
   unit?: string;
+  category?: string;
+  /** Only when the sheet has a Location column: the store this line belongs to. */
+  location?: string;
   price?: number | null;
   description?: string;
   skip?: boolean;
@@ -252,7 +322,7 @@ export const countPayload = (lines: CountLine[]) => lines
   .filter(l => l.status !== 'held' && l.status !== 'skipped')
   .map(({ row, itemId }) => ({
     item_id: itemId ?? null, name: row.name.trim(), quantity: row.quantity, neutral: row.neutral, bad: row.bad,
-    unit: row.unit ?? null, price: row.price ?? null, description: row.description?.trim() || null,
+    unit: row.unit ?? null, category: row.category?.trim() || null, price: row.price ?? null, description: row.description?.trim() || null,
   }));
 
 /** Validates a condition change: Neutral and Bad cannot exceed what is held. */

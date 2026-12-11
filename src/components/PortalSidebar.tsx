@@ -215,6 +215,7 @@ export const getTabsForRole = (role: string, hasRecordPortalAccess = false): Por
         { id: 'lead-audit', label: 'Lead Source Audit', icon: FileText, description: 'Audit which public forms write the correct program_type into leads, and find missing/unknown values' },
         { id: 'company', label: 'Company Config', icon: Building, description: 'Set up company details, branding, and organisational structure' },
         { id: 'security', label: 'Security', icon: Shield, description: 'Manage authentication policies, permissions, and security rules' },
+        { id: 'coach-attendance', label: 'Coach Attendance', icon: CheckSquare, description: 'Daily coach register, activity and venue assignments, dashboard and attendance reports' },
         { id: 'coach-availability', label: 'Coach Availability', icon: CalendarOff, description: 'View and manage coach availability schedules across programmes' },
         { id: 'budget', label: 'Budget', icon: DollarSign, description: 'Set and monitor budgets by category to control spending' },
         { id: 'expenses', label: 'Expenses', icon: Receipt, description: 'Record and categorize business expenses, attach receipts, and match uploads' },

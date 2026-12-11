@@ -8,10 +8,13 @@ import { CampReportsTab } from './camp/CampReportsTab';
 import { DailyOperationsView } from './camp/DailyOperationsView';
 import { AttendanceHistoryTab } from './camp/AttendanceHistoryTab';
 import { PaymentHistoryTab } from './camp/PaymentHistoryTab';
+import CoachAttendance from './coach-attendance/CoachAttendance';
+import { Button } from '@/components/ui/button';
 import { CampTabId } from '@/services/coachAccessService';
 
 interface CampRegistrationsManagerProps {
   visibleTabs?: CampTabId[];
+  showCoachAttendance?: boolean;
 }
 
 const ALL_TABS = [
@@ -24,12 +27,13 @@ const ALL_TABS = [
   { id: 'payments' as CampTabId, label: 'Payments', shortLabel: 'Pay', icon: Receipt },
 ];
 
-export const CampRegistrationsManager: React.FC<CampRegistrationsManagerProps> = ({ visibleTabs }) => {
+export const CampRegistrationsManager: React.FC<CampRegistrationsManagerProps> = ({ visibleTabs, showCoachAttendance = false }) => {
   const tabs = useMemo(() => {
     if (!visibleTabs || visibleTabs.length === 0) return ALL_TABS;
     return ALL_TABS.filter(t => visibleTabs.includes(t.id));
   }, [visibleTabs]);
 
+  const [dailyAudience, setDailyAudience] = useState<'attendees' | 'coaches'>('attendees');
   const [activeTab, setActiveTab] = useState<string>(tabs[0]?.id || 'daily');
 
   return (
@@ -53,7 +57,11 @@ export const CampRegistrationsManager: React.FC<CampRegistrationsManagerProps> =
         </TabsList>
 
         <TabsContent value="daily">
-          <DailyOperationsView />
+          {showCoachAttendance && <div className="mb-4 flex gap-2 border-b pb-3">
+            <Button variant={dailyAudience === 'attendees' ? 'default' : 'outline'} onClick={() => setDailyAudience('attendees')}>Camp attendees</Button>
+            <Button variant={dailyAudience === 'coaches' ? 'default' : 'outline'} onClick={() => setDailyAudience('coaches')}><Users className="h-4 w-4"/>Coach attendance</Button>
+          </div>}
+          {showCoachAttendance && dailyAudience === 'coaches' ? <CoachAttendance /> : <DailyOperationsView />}
         </TabsContent>
         <TabsContent value="all">
           <AllRegistrationsTab />

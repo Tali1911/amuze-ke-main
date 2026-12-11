@@ -17,6 +17,7 @@ import SecurityPanel from './admin/SecurityPanel';
 import CompanyConfigPanel from './admin/CompanyConfigPanel';
 import ProfileEditor from './profile/ProfileEditor';
 import CoachAvailabilityView from './admin/CoachAvailabilityView';
+import CoachAttendance from './portals/admin/coach-attendance/CoachAttendance';
 import BudgetManagement from './portals/accounts/BudgetManagement';
 import ExpenseManagement from './portals/accounts/ExpenseManagement';
 import { PendingCollections } from './portals/accounts/PendingCollections';
@@ -45,7 +46,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab }) => {
       case 'customer-management':
         return <CustomerDashboard />;
       case 'camp-registrations':
-        return <CampRegistrationsManager />;
+        return <CampRegistrationsManager showCoachAttendance />;
       case 'program-registrations':
         return <ProgramRegistrationsManager />;
       case 'camp-analytics':
@@ -54,6 +55,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab }) => {
         return <AuditLogsViewer />;
       case 'lead-audit':
         return <LeadSourceAuditPanel />;
+      case 'coach-attendance':
+        return <CoachAttendance />;
       case 'coach-availability':
         return <CoachAvailabilityView />;
       case 'budget':

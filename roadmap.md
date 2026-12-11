@@ -82,3 +82,8 @@
 - [x] The four figures at the top of Inventory open the records behind them with Excel and PDF downloads. 57 inventory tests pass; database rules tried on a throwaway database; browser checks pass at desktop and 390×844 with stand-in data.
 - [ ] Run supabase/legacy-sql/20261212_inventory_master_register.sql (after 20261210) on the live database — until then check-outs are refused and the Checked out tab says it is not set up. Then import the register with a staff sign-in.
 - [ ] Confirm with the owner: which location the register belongs to; whether "Water bottle" is one item or two; and the assumptions on new purchases, write-offs, used-up items and part returns.
+
+- [x] Build Admin → Coach Attendance with centralized daily marking, several assignments per coach/day, roster and designated-marker controls; no HR integration or November history import.
+- [x] Add filtered dashboard drill-downs and Excel/PDF attendance reports with distinct coach-day totals.
+- [x] Verify attendance rules, transactional database safeguards and desktop/mobile flows with isolated records; 21 tests pass.
+- [ ] Activate and verify real Admin Coach Attendance — apply supabase/legacy-sql/20261213_coach_attendance.sql on the existing hosted database; real staff-session verification is unavailable in this sandbox.

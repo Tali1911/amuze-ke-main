@@ -1,0 +1,3 @@
+- Keep coach attendance owned by Admin, independent of HR and child attendance; the daily register in Daily Operations and standalone tab reuse the same screen.
+- Save date/coach snapshots and assignment JSON through authorized, audited, version-checked RPCs; snapshot labels and distinct coach-day summaries prevent roster edits or multiple activities from rewriting history or inflating attendance.
+- Load complete filtered records before summaries and exports, and use the same projection for drill-downs, Excel and PDF so reports reconcile with displayed totals.

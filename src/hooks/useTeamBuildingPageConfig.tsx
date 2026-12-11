@@ -93,7 +93,7 @@ export const defaultTeamBuildingConfig: TeamBuildingPageConfig = {
       {
         question: "Price from?",
         answer:
-          "KES 1,000 per person at your venue + KES 2,000 event fee · KES 1,500 at Karura Gate F, Ngong or Rowallan · KES 2,500 at Karura Gate A",
+          "Team Starter KES 1,000 per person · Team Challenge KES 1,300 – 1,700 · Team Ultimate KES 1,900 – 2,300, by group size · Karura Gate A + KES 1,000 per person · your venue + KES 2,000 event fee",
       },
       {
         question: "Included?",
@@ -196,7 +196,7 @@ export const defaultTeamBuildingConfig: TeamBuildingPageConfig = {
       },
     ],
     ratesNote:
-      "Final pricing depends on group size, venue and the activities you choose. Above about 120 people we run parallel circuits with a central scoreboard.",
+      "Team Challenge and Team Ultimate include forest entry; Team Starter does not, so entry is paid separately at the gate. Whatever the package, every forest booking includes at least one nature-based activity. Final pricing depends on group size, venue and the activities you choose. Above about 120 people we run parallel circuits with a central scoreboard.",
     extras: [
       {
         extra: "Themed talk or speaker session (counsellor, tech, engineering, coach, wellness)",
@@ -247,7 +247,7 @@ export const defaultTeamBuildingConfig: TeamBuildingPageConfig = {
       {
         question: "How much does team building cost?",
         answer:
-          "From KES 1,000 per person at your venue (plus a KES 2,000 event fee), and from KES 1,500 per person at Karura Gate F, Ngong Sanctuary or Rowallan Camp. Final pricing depends on group size, venue and activities.",
+          "Team Starter is KES 1,000 per person (plus a KES 2,000 event fee at your own venue). Team Challenge is from KES 1,300 and Team Ultimate from KES 1,900 per person, depending on group size. Karura Gate A adds KES 1,000 per person. Final pricing depends on group size, venue and activities.",
       },
       {
         question: "How big can the group be?",

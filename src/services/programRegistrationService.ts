@@ -239,6 +239,8 @@ export const teamBuildingService = {
       contact_person: data.contactPerson,
       group_size: groupSize,
       age_range: data.ageRange || null,
+      package: data.package || null,
+      included_addon: data.includedAddOn || null,
       format: data.format,
       programme: data.programme,
       team_change_note: data.teamChangeNote,
@@ -264,6 +266,17 @@ export const teamBuildingService = {
       throw Object.assign(new Error(TB_DATE_LOCKED_MESSAGE), { code: TB_DATE_LOCKED });
     }
     if (!isOldTeamBuildingTable(error)) throw error;
+
+    // Before the package update is applied to the booking table, keep every other detail and leave the
+    // package to the quotation email; without a saved package the booking cannot be paid online.
+    const { package: _package, included_addon: _addOn, ...withoutPackage } = row;
+    const { error: packageError } = await supabase
+      .from('team_building_registrations' as any)
+      .insert([withoutPackage] as any);
+    if (!packageError) return { ...row, legacy: true };
+    if (String(packageError.message || '').includes(TB_DATE_LOCKED)) {
+      throw Object.assign(new Error(TB_DATE_LOCKED_MESSAGE), { code: TB_DATE_LOCKED });
+    }
 
     // Until the database update is applied, keep the enquiry in the old shape so no booking is lost.
     // The new details still reach the client and staff through the confirmation email.

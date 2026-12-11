@@ -87,3 +87,5 @@
 - [x] Add filtered dashboard drill-downs and Excel/PDF attendance reports with distinct coach-day totals.
 - [x] Verify attendance rules, transactional database safeguards and desktop/mobile flows with isolated records; 21 tests pass.
 - [ ] Activate and verify real Admin Coach Attendance — apply supabase/legacy-sql/20261213_coach_attendance.sql on the existing hosted database; real staff-session verification is unavailable in this sandbox.
+- [x] Align Birthday Parties with the December 2026 rate card: new rates, all extras on request, forest entry at Karura and Ngong, gate-fee note instead of quoting adults — 26 price tests and desktop/mobile form checks pass.
+- [ ] Activate the new party rates live — run supabase/legacy-sql/20261215_parties_rate_card.sql once and redeploy parties-payment and send-confirmation-email; an online payment was not tested.

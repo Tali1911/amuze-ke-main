@@ -229,7 +229,7 @@ const PartiesProgram = () => {
               children: row.children, childrenCount: data.childrenCount, adultsBilled: data.adultsBilled,
               occasion: data.occasion, location: venueLabel, clientVenue: venue.isClientVenue ? venueLabel : undefined,
               eventDate: dateKey(data.eventDate), startTime: data.startTime, endTime: data.endTime,
-              extras: data.extras, estimatedTotal: quote.calculatedTotal, quoted: quote.quoted, quoteNumber,
+              extras: data.extras, estimatedTotal: quote.calculatedTotal, quoted: quote.quoted, quoteNumber, gateFeeNote: quote.entryAtGate ? pricing.gateFeeNote : undefined,
             },
           }});
           if (error) throw error;
@@ -549,9 +549,9 @@ const PartiesProgram = () => {
                 <div className="mt-3 space-y-3">{pricing.extras.map((extra) => (
                   <div key={extra.key} className="flex items-center gap-3">
                     <Checkbox id={`extra-${extra.key}`} checked={selectedExtras.includes(extra.key)}
-                      disabled={extra.needsArchery && selectedLocation !== "ngong"}
+                      disabled={(extra.needsArchery && selectedLocation !== "ngong") || (extra.needsSound && partyVenue(pricing, selectedLocation)?.soundSystemAllowed === false)}
                       onCheckedChange={(v) => setValue("extras", v === true ? [...new Set([...selectedExtras, extra.key])] : selectedExtras.filter((e) => e !== extra.key), { shouldValidate: true })} />
-                    <Label htmlFor={`extra-${extra.key}`}>{extra.label} — {extra.price === null ? "on request" : `${formatKes(extra.price)} per ${extra.per}`}{extra.needsArchery ? " (Ngong only)" : ""}</Label>
+                    <Label htmlFor={`extra-${extra.key}`}>{extra.label} — {extra.price === null ? "on request" : `${formatKes(extra.price)} per ${extra.per}`}{extra.needsArchery ? " (Ngong only)" : ""}{extra.needsSound && partyVenue(pricing, selectedLocation)?.soundSystemAllowed === false ? " (not allowed at this venue)" : ""}</Label>
                   </div>
                 ))}</div>
                 {errors.extras && <p className="text-sm text-destructive">{errors.extras.message}</p>}
@@ -564,7 +564,8 @@ const PartiesProgram = () => {
                   {estimate.lines.slice(1).map((l) => <p key={l.description} className="text-sm">{l.description}: {formatKes(l.line_total)}</p>)}
                 </> : <p className="text-sm text-muted-foreground">Choose a package and number of children.</p>}
                 {!!estimate?.quoted.length && <p className="text-sm mt-2"><strong>Quoted separately:</strong> {estimate.quoted.join(", ")}</p>}
-                {selectedLocation === "karura-f" && <p className="text-sm mt-2">{estimate?.parkEntryIncluded ? "Park entry included." : "Park entry is not included for Pick & Play."}</p>}
+                {estimate?.parkEntryIncluded && <p className="text-sm mt-2">Forest entry for the children is included in this package.</p>}
+                {estimate?.entryAtGate && <p className="text-sm mt-2 font-medium" role="note">{pricing.gateFeeNote}</p>}
                 <p className="text-xs text-muted-foreground mt-2">US$ guide at KES {pricing.usdRate} = US$1.</p>
               </div>
 
@@ -620,7 +621,7 @@ const PartiesProgram = () => {
               <div className="space-y-3">
                 {estimate?.payable && <Button type="submit" className="w-full" disabled={isSubmitting || timeConflict} onClick={() => { submitActionRef.current = "pay"; }}>{cmsConfig.formConfig.buttons.payInFull || "Pay in full"}</Button>}
                 <Button type="submit" variant="outline" className="w-full" disabled={isSubmitting || timeConflict} onClick={() => { submitActionRef.current = "book"; }}>{isSubmitting ? "Submitting..." : cmsConfig.formConfig.buttons.submit || "Book only"}</Button>
-                <p className="text-xs text-muted-foreground">{estimate?.quoted.length ? "Book only: our team will quote the remaining items before payment." : "Pay in full to reserve your time. Book only sends a quotation without reserving the slot."}</p>
+                <p className="text-xs text-muted-foreground">{estimate?.quoted.length ? "Book only: our team will quote the remaining items before payment." : "Pay in full to reserve your time. Book only sends a quotation without reserving the slot."}{estimate?.payable && estimate.entryAtGate ? ` ${pricing.gateFeeNote}` : ""}</p>
               </div>
             </form>
           </Card>

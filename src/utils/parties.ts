@@ -108,7 +108,7 @@ export const partySummary = (row: PartyRow | null | undefined, pricing: PartiesP
 const safeSheetText = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
 
 export const PARTY_EXPORT_HEADERS = [
-  'Package', 'Age Band', 'Children', 'Adults Billed', 'Time', 'Extras',
+  'Package', 'Age Band', 'Children', 'Adults Attending', 'Time', 'Extras',
   'Estimate', 'Booking Status', 'Payment', 'Quote Number', 'Payment Reference',
 ];
 
@@ -141,7 +141,8 @@ export const partyDocument = (row: PartyRow, pricing: PartiesPricing = DEFAULT_P
   const total = lines.reduce((sum, l) => sum + l.line_total, 0);
   const notes = [
     estimate.quoted.length ? `Quoted separately by our team: ${estimate.quoted.join(', ')}.` : '',
-    estimate.parkEntryIncluded ? 'Park entry is included.' : '',
+    estimate.parkEntryIncluded ? 'Forest entry is included in the package.' : '',
+    estimate.entryAtGate ? pricing.gateFeeNote : '',
   ].filter(Boolean).join(' ');
   return { lines, total, quoted: estimate.quoted, notes, venueLabel };
 };

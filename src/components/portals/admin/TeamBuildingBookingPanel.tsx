@@ -85,6 +85,8 @@ export const TeamBuildingBookingPanel: React.FC<Props> = ({ registration, onChan
         <p><strong>Organisation:</strong> {summary.organisation}</p>
         <p><strong>Contact Person:</strong> {summary.contactPerson}</p>
         <p><strong>Group Size:</strong> {summary.groupSize}</p>
+        <p><strong>Package:</strong> {summary.package}</p>
+        {summary.includedAddOn && <p><strong>Included add-on:</strong> {summary.includedAddOn}</p>}
         <p><strong>Format:</strong> {summary.format}</p>
         <p><strong>Programme:</strong> {summary.programme}</p>
         <p><strong>Extras:</strong> {summary.extras.length ? summary.extras.join(', ') : 'None'}</p>

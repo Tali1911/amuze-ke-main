@@ -24,43 +24,74 @@ const at = (pkg: string, childrenCount: number, more = {}) =>
   estimateParty({ venue: "karura-f", package: pkg, childrenCount, ageBand: "child", extras: [], ...more }, p);
 
 describe("Party prices per child", () => {
-  test("Little Explorers and Pick & Play are KES 1,000 at every size", () => {
+  test("Little Explorers is KES 1,200 and Pick & Play KES 1,000 at every size", () => {
     for (const n of [5, 15, 16, 40, 41, 80]) {
-      expect(estimateParty({ venue: "karura-f", package: "little-explorers", childrenCount: n, ageBand: "toddler" }, p).ratePerChild).toBe(1000);
+      expect(estimateParty({ venue: "karura-f", package: "little-explorers", childrenCount: n, ageBand: "toddler" }, p).ratePerChild).toBe(1200);
       expect(at("pick-and-play", n).ratePerChild).toBe(1000);
     }
   });
 
-  test("Amuse Party is 1,600 up to 15 children, 1,400 for 16-40 and 1,200 for 41+", () => {
-    expect(at("amuse-party", 15).ratePerChild).toBe(1600);
-    expect(at("amuse-party", 16).ratePerChild).toBe(1400);
-    expect(at("amuse-party", 40).ratePerChild).toBe(1400);
-    expect(at("amuse-party", 41).ratePerChild).toBe(1200);
+  test("Amuse Party is 1,700 up to 15 children, 1,500 for 16-40 and 1,300 for 41+", () => {
+    expect(at("amuse-party", 15).ratePerChild).toBe(1700);
+    expect(at("amuse-party", 16).ratePerChild).toBe(1500);
+    expect(at("amuse-party", 40).ratePerChild).toBe(1500);
+    expect(at("amuse-party", 41).ratePerChild).toBe(1300);
   });
 
-  test("Ultimate Celebration is 2,100 / 1,900 / 1,700", () => {
-    expect(at("ultimate-celebration", 10).ratePerChild).toBe(2100);
-    expect(at("ultimate-celebration", 30).ratePerChild).toBe(1900);
-    expect(at("ultimate-celebration", 50).ratePerChild).toBe(1700);
+  test("Ultimate Celebration is 2,300 / 2,100 / 1,900", () => {
+    expect(at("ultimate-celebration", 10).ratePerChild).toBe(2300);
+    expect(at("ultimate-celebration", 30).ratePerChild).toBe(2100);
+    expect(at("ultimate-celebration", 50).ratePerChild).toBe(1900);
   });
 
-  test("estimate is children x tier rate plus fixed-price extras", () => {
-    const e = at("amuse-party", 20, { extras: ["face-painting", "balloon-art"] });
-    expect(e.calculatedTotal).toBe(20 * 1400 + 20 * 700 + 20 * 700);
+  test("estimate is children x tier rate; an extra given a fixed price in the editor is added", () => {
+    expect(at("amuse-party", 20).calculatedTotal).toBe(20 * 1500);
+    const priced = normalizePartiesPricing({ extras: [{ key: "face-painting", price: 700, per: "child" }] });
+    const e = estimateParty({ venue: "karura-f", package: "amuse-party", childrenCount: 20, ageBand: "child", extras: ["face-painting"] }, priced);
+    expect(e.calculatedTotal).toBe(20 * 1500 + 20 * 700);
     expect(e.payable).toBe(true);
+  });
+
+  test("every extra on the rate card is priced on request and makes the booking Book only", () => {
+    for (const extra of p.extras) {
+      expect(extra.price).toBeNull();
+      const e = at("amuse-party", 20, { venue: "ngong", extras: [extra.key] });
+      expect(e.payable).toBe(false);
+      expect(e.calculatedTotal).toBe(20 * 1500);
+    }
+    expect(at("amuse-party", 20, { extras: ["face-painting"] }).quoted).toContain("Face painting (on request)");
   });
 
   test("billed adults are added at the forest entry rate set in the editor", () => {
     const pricing = normalizePartiesPricing({ adultEntryRate: 500 });
     const e = estimateParty({ venue: "karura-f", package: "amuse-party", childrenCount: 10, adultsBilled: 4, ageBand: "child" }, pricing);
-    expect(e.calculatedTotal).toBe(10 * 1600 + 4 * 500);
+    expect(e.calculatedTotal).toBe(10 * 1700 + 4 * 500);
+    expect(e.entryAtGate).toBe(false);
     expect(e.payable).toBe(true);
   });
 
-  test("park entry is included at Karura except for Pick & Play", () => {
-    expect(at("amuse-party", 10).parkEntryIncluded).toBe(true);
-    expect(at("pick-and-play", 10).parkEntryIncluded).toBe(false);
-    expect(at("amuse-party", 10, { venue: "ngong" }).parkEntryIncluded).toBe(false);
+  test("forest entry is included at Karura and Ngong in every package except Pick & Play", () => {
+    for (const venue of ["karura-f", "ngong"]) {
+      expect(at("amuse-party", 10, { venue }).parkEntryIncluded).toBe(true);
+      expect(at("ultimate-celebration", 10, { venue }).parkEntryIncluded).toBe(true);
+      expect(at("amuse-party", 10, { venue }).entryAtGate).toBe(false);
+      const pick = at("pick-and-play", 10, { venue });
+      expect(pick.parkEntryIncluded).toBe(false);
+      expect(pick.entryAtGate).toBe(true);
+      expect(pick.calculatedTotal).toBe(10 * 1000);
+      expect(pick.payable).toBe(true);
+    }
+    expect(at("pick-and-play", 10, { venue: "tigoni" }).entryAtGate).toBe(false);
+  });
+
+  test("adults with no entry rate are not charged, stay payable and carry the gate-fee note", () => {
+    const e = at("amuse-party", 10, { adultsBilled: 6 });
+    expect(e.calculatedTotal).toBe(10 * 1700);
+    expect(e.payable).toBe(true);
+    expect(e.quoted).toEqual([]);
+    expect(e.entryAtGate).toBe(true);
+    expect(p.gateFeeNote).toContain("does not include forest gate fees");
+    expect(at("amuse-party", 10, { venue: "tigoni", adultsBilled: 6 }).entryAtGate).toBe(false);
   });
 
   test("US$ guide uses KES 130 to the dollar", () => {
@@ -70,13 +101,10 @@ describe("Party prices per child", () => {
 });
 
 describe("Pay in full only when the whole amount is calculable", () => {
-  test("on-request extras, overnight, home travel and unpriced adults are quoted and block paying", () => {
+  test("on-request extras, overnight and home travel are quoted and block paying", () => {
     expect(at("amuse-party", 10, { extras: ["catering"] }).payable).toBe(false);
     expect(at("amuse-party", 10, { venue: "overnight" }).payable).toBe(false);
     expect(at("amuse-party", 10, { venue: "other" }).payable).toBe(false);
-    const adults = at("amuse-party", 10, { adultsBilled: 2 });
-    expect(adults.payable).toBe(false);
-    expect(adults.quoted).toContain("Forest entry for adults");
   });
 
   test("a package that does not fit the age band cannot be paid", () => {
@@ -115,6 +143,12 @@ describe("Venue rules", () => {
     expect(partyRuleErrors({ ...input, venue: "ngong" }, p).extras).toBeUndefined();
   });
 
+  test("a DJ or sound system cannot be added at Karura Gate F", () => {
+    const input = { package: "amuse-party", childrenCount: 10, extras: ["dj-sound"], startTime: "10:00", endTime: "12:00" };
+    expect(partyRuleErrors({ ...input, venue: "karura-f" }, p).extras).toContain("Sound systems are not allowed");
+    expect(partyRuleErrors({ ...input, venue: "ngong" }, p).extras).toBeUndefined();
+  });
+
   test("sound systems are not allowed at Karura Gate F; overnight is always quoted", () => {
     expect(p.venues.find((v) => v.key === "karura-f")!.soundSystemAllowed).toBe(false);
     expect(normalizePartiesPricing({ venues: [{ key: "overnight", quoteOnly: false }] }).venues.find((v) => v.key === "overnight")!.quoteOnly).toBe(true);
@@ -148,15 +182,16 @@ describe("Slot locking", () => {
 
 describe("Documents, exports and server safeguards", () => {
   const row = {
-    id: "1", parent_name: "=Jane", package: "amuse-party", children_count: 20, adults_billed: 0, extras: ["face-painting"],
+    id: "1", parent_name: "=Jane", package: "amuse-party", children_count: 20, adults_billed: 3, extras: [],
     location: "karura-f", event_date: "2027-03-06", start_time: "10:00:00", end_time: "13:00:00",
-    estimated_total: 20 * 1400 + 20 * 700, children: [{ dateOfBirth: "2020-03-01" }],
+    estimated_total: 20 * 1500, children: [{ dateOfBirth: "2020-03-01" }],
   };
 
   test("quotation lines add up to the stored estimate", () => {
     const doc = partyDocument(row);
-    expect(doc.total).toBe(42000);
-    expect(doc.lines).toHaveLength(2);
+    expect(doc.total).toBe(30000);
+    expect(doc.lines).toHaveLength(1);
+    expect(doc.notes).toContain("does not include forest gate fees");
   });
 
   test("export has one cell per header", () => {

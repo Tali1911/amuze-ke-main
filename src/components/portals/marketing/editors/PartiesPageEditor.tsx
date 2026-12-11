@@ -216,14 +216,14 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
                   </div>
                   <label className="flex items-center gap-2 text-sm">
                     <Checkbox checked={pkg.parkEntryIncluded} onCheckedChange={(v) => setPackage(index, { parkEntryIncluded: v === true })} />
-                    Park entry included at Karura
+                    Forest entry included (Karura and Ngong)
                   </label>
                   {pkg.toddlerOnly && <p className="text-xs text-muted-foreground">Offered only when the birthday child is 2 or under.</p>}
                 </div>
               ))}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label className="text-xs">Forest entry per adult added to the bill (KES)</Label>
+                  <Label className="text-xs">Forest entry per adult (KES)</Label>
                   <Input
                     type="number"
                     min={0}
@@ -231,13 +231,14 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
                     value={pricing.adultEntryRate ?? ""}
                     onChange={(e) => setPricing({ adultEntryRate: e.target.value === "" ? null : e.target.value })}
                   />
-                  <p className="text-xs text-muted-foreground">While empty, a booking that adds adults is quoted and cannot be paid in full online.</p>
+                  <p className="text-xs text-muted-foreground">While empty, adults are recorded but not charged online; the gate-fee note below is shown instead.</p>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">US$ guide: KES to one US dollar</Label>
                   <Input type="number" min={1} value={pricing.usdRate} onChange={(e) => setPricing({ usdRate: e.target.value })} />
                 </div>
               </div>
+              <TextField label="Gate-fee note (shown when the amount leaves out forest gate fees)" value={pricing.gateFeeNote} onChange={(v) => setPricing({ gateFeeNote: v })} rows={2} />
               <TextField label="Note under the prices table" value={content.packagesNote} onChange={(v) => setContent("packagesNote", v)} rows={2} />
             </TabsContent>
 

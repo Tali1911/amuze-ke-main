@@ -41,6 +41,7 @@ import {
 } from "@/utils/eventBookingDetails";
 import {
   TB_FORMAT_LABELS,
+  TB_INCLUDED_ADDONS,
   TB_PROGRAMME_IDS,
   TB_QUOTED_EXTRAS,
   TeamBuildingPricing,
@@ -48,8 +49,12 @@ import {
   estimateTeamBuilding,
   formatKes,
   generateTbQuoteNumber,
+  tbAddOnLabel,
   tbEarliestDate,
   tbExtraLabel,
+  tbPackage,
+  tbPackageAllowedAt,
+  tbTierLabel,
   tbRuleErrors,
   tbVenue,
 } from "@/utils/teamBuilding";
@@ -69,6 +74,8 @@ const buildSchema = (pricing: TeamBuildingPricing) =>
       groupSize: z.string().trim().min(1, "Group size is required"),
       childrenNumber: z.string().trim().optional(),
       ageRange: z.enum(AGE_RANGES).optional(),
+      package: z.string({ required_error: "Please select a package" }).refine((v) => !!tbPackage(pricing, v), "Please select a package"),
+      includedAddOn: z.string().optional(),
       format: z.enum(["2-3-hours", "half-day", "full-day", "overnight"], {
         errorMap: () => ({ message: "Please select a format" }),
       }),
@@ -94,9 +101,11 @@ const buildSchema = (pricing: TeamBuildingPricing) =>
     .superRefine((data, ctx) => {
       const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
       const rules = tbRuleErrors(
-        { venue: data.location, format: data.format, groupSize: data.groupSize, extras: data.extras, programme: data.programme },
+        { venue: data.location, package: data.package, includedAddOn: data.includedAddOn, format: data.format, groupSize: data.groupSize, extras: data.extras, programme: data.programme },
         pricing,
       );
+      if (rules.package) issue("package", rules.package);
+      if (rules.includedAddOn) issue("includedAddOn", rules.includedAddOn);
       if (rules.groupSize) issue("groupSize", rules.groupSize);
       if (rules.format) issue("format", rules.format);
       if (rules.extras) issue("extras", rules.extras);
@@ -182,6 +191,8 @@ const TeamBuildingProgram = () => {
 
   const selectedLocation = watch("location");
   const selectedFormat = watch("format");
+  const selectedPackage = watch("package");
+  const includedAddOn = watch("includedAddOn");
   const selectedProgramme = watch("programme");
   const selectedExtras = watch("extras") || [];
   const groupSizeText = watch("groupSize");
@@ -190,24 +201,37 @@ const TeamBuildingProgram = () => {
   const eventDate = watch("eventDate");
 
   const venue = pricing ? tbVenue(pricing, selectedLocation) : null;
+  const pkg = pricing ? tbPackage(pricing, selectedPackage) : null;
   const groupSize = parseCount(groupSizeText);
   const estimate = useMemo(
     () =>
       pricing
         ? estimateTeamBuilding(
-            { venue: selectedLocation, format: selectedFormat, groupSize: groupSizeText, extras: selectedExtras, decor, catering },
+            { venue: selectedLocation, package: selectedPackage, includedAddOn, format: selectedFormat, groupSize: groupSizeText, extras: selectedExtras, decor, catering },
             pricing,
           )
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pricing, selectedLocation, selectedFormat, groupSizeText, selectedExtras.join("|"), decor, catering],
+    [pricing, selectedLocation, selectedPackage, includedAddOn, selectedFormat, groupSizeText, selectedExtras.join("|"), decor, catering],
   );
   const liveRules = pricing
     ? tbRuleErrors(
-        { venue: selectedLocation, format: selectedFormat, groupSize: groupSizeText || "0", extras: selectedExtras, programme: selectedProgramme },
+        { venue: selectedLocation, package: selectedPackage, includedAddOn, format: selectedFormat, groupSize: groupSizeText || "0", extras: selectedExtras, programme: selectedProgramme },
         pricing,
       )
     : {};
+
+  // The package sets the length: a single day length is filled in, an unsuitable one is cleared.
+  useEffect(() => {
+    if (!pkg) return;
+    if (!selectedFormat || !pkg.formats.includes(selectedFormat)) {
+      const dayFormats = pkg.formats.filter((f) => f !== "overnight");
+      if (dayFormats.length === 1) setValue("format", dayFormats[0] as TeamBuildingFormData["format"], { shouldValidate: true });
+      else if (selectedFormat) setValue("format", undefined as unknown as TeamBuildingFormData["format"], { shouldValidate: false });
+    }
+    if (!pkg.includesAddOn && includedAddOn) setValue("includedAddOn", undefined, { shouldValidate: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pkg?.key]);
 
   // Locked days for the chosen venue. The database re-checks on submit, so a stale list cannot double-book.
   const { data: lockedDates = [], refetch: refetchLocked } = useQuery({
@@ -291,7 +315,7 @@ const TeamBuildingProgram = () => {
       );
       const venueLabel = venueDisplay.isClientVenue ? venueDisplay.label : tbVenue(pricing, data.location)?.label || venueDisplay.label;
       const quote = estimateTeamBuilding(
-        { venue: data.location, format: data.format, groupSize: data.groupSize, extras: data.extras, decor: data.decor, catering: data.catering },
+        { venue: data.location, package: data.package, includedAddOn: data.includedAddOn, format: data.format, groupSize: data.groupSize, extras: data.extras, decor: data.decor, catering: data.catering },
         pricing,
       );
       const id = crypto.randomUUID();
@@ -303,6 +327,7 @@ const TeamBuildingProgram = () => {
       try {
         saved = await teamBuildingService.create({
           ...data,
+          includedAddOn: tbPackage(pricing, data.package)?.includesAddOn ? data.includedAddOn : undefined,
           id,
           venueLabel,
           estimatedTotal: quote.calculatedTotal,
@@ -344,6 +369,8 @@ const TeamBuildingProgram = () => {
                 groupSize: quote.groupSize,
                 expectedPeople: quote.groupSize,
                 format: data.format,
+                package: data.package,
+                includedAddOn: tbPackage(pricing, data.package)?.includesAddOn ? data.includedAddOn : undefined,
                 programme: data.programme,
                 location: venueLabel,
                 clientVenue: venueDisplay.isClientVenue ? venueLabel : undefined,
@@ -455,10 +482,16 @@ const TeamBuildingProgram = () => {
 
   const content = cmsConfig.content;
   const buttons = cmsConfig.formConfig.buttons;
-  const fromText = (row: (typeof content.venueRows)[number]) => {
-    const rate = row.venueKey ? tbVenue(pricing, row.venueKey) : null;
-    if (!rate || rate.perPerson === null) return row.from || "Quoted";
-    return `${formatKes(rate.perPerson)}${rate.eventFee > 0 ? ` per person + ${formatKes(rate.eventFee)} event fee` : ""}`;
+  const venueTerms = (v: (typeof pricing.venues)[number]) => {
+    if (v.quoted) return "Quoted";
+    const only = v.shortFormatOnly ? pricing.packages.filter((p) => tbPackageAllowedAt(p, v)).map((p) => p.label).join(", ") : "";
+    const parts = [
+      only ? `${only} only` : "",
+      v.extraPerPerson > 0 ? `+ ${formatKes(v.extraPerPerson)} per person` : "",
+      v.eventFee > 0 ? `+ ${formatKes(v.eventFee)} event fee` : "",
+      !v.overnightAllowed && !v.shortFormatOnly ? "Day only" : "",
+    ].filter(Boolean);
+    return parts.join(" · ") || "Package rates apply";
   };
 
   const structuredData = {
@@ -477,20 +510,19 @@ const TeamBuildingProgram = () => {
           { "@type": "AdministrativeArea", name: "Kiambu" },
           { "@type": "Country", name: "Kenya" },
         ],
-        offers: pricing.venues
-          .filter((v) => v.perPerson !== null)
-          .map((v) => ({
-            "@type": "Offer",
-            name: `${v.label}${v.eventFee > 0 ? ` (plus KES ${v.eventFee.toLocaleString("en-KE")} event fee)` : ""}`,
+        offers: pricing.packages.map((p) => ({
+          "@type": "Offer",
+          name: `${p.label} (${p.duration})`,
+          priceCurrency: "KES",
+          price: Math.min(...p.rates),
+          priceSpecification: {
+            "@type": "UnitPriceSpecification",
+            minPrice: Math.min(...p.rates),
+            maxPrice: Math.max(...p.rates),
             priceCurrency: "KES",
-            price: v.perPerson,
-            priceSpecification: {
-              "@type": "UnitPriceSpecification",
-              price: v.perPerson,
-              priceCurrency: "KES",
-              unitText: "per person",
-            },
-          })),
+            unitText: "per person",
+          },
+        })),
       },
       {
         "@type": "FAQPage",
@@ -508,7 +540,7 @@ const TeamBuildingProgram = () => {
   const payHint = !estimate?.payable
     ? estimate?.quoted.length
       ? "Pay in full is available for day programmes with no quoted extras. Book now and we will send your quotation."
-      : "Choose a venue, format and group size to see whether you can pay in full now."
+      : "Choose a venue, package and group size to see whether you can pay in full now."
     : null;
 
   return (
@@ -617,21 +649,48 @@ const TeamBuildingProgram = () => {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Venue</TableHead>
+                      <TableHead>Package</TableHead>
                       <TableHead>Activities</TableHead>
                       <TableHead>Duration</TableHead>
-                      <TableHead>From</TableHead>
+                      {[0, 1, 2].map((tier) => (
+                        <TableHead key={tier} className="whitespace-nowrap">{tbTierLabel(pricing, tier)} people</TableHead>
+                      ))}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {content.venueRows.map((row) => (
-                      <TableRow key={row.venue}>
-                        <TableCell className="font-medium">{row.venue}</TableCell>
-                        <TableCell>{row.activities}</TableCell>
-                        <TableCell>{row.duration}</TableCell>
-                        <TableCell>{fromText(row)}</TableCell>
+                    {pricing.packages.map((p) => (
+                      <TableRow key={p.key}>
+                        <TableCell className="font-medium">{p.label}</TableCell>
+                        <TableCell>{p.activities}</TableCell>
+                        <TableCell>{p.duration}</TableCell>
+                        {p.rates.map((rate, tier) => (
+                          <TableCell key={tier} className="whitespace-nowrap">{formatKes(rate)}</TableCell>
+                        ))}
                       </TableRow>
                     ))}
+                  </TableBody>
+                </Table>
+              </Card>
+              <p className="text-sm text-muted-foreground mt-3">Per participant, by group size.</p>
+              <Card className="overflow-x-auto mt-4">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Venue</TableHead>
+                      <TableHead>Terms</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pricing.venues.map((v) => (
+                      <TableRow key={v.key}>
+                        <TableCell className="font-medium">{v.label}</TableCell>
+                        <TableCell>{venueTerms(v)}</TableCell>
+                      </TableRow>
+                    ))}
+                    <TableRow>
+                      <TableCell className="font-medium">Overnight (1 or 2 nights)</TableCell>
+                      <TableCell>Quoted on venue and tier</TableCell>
+                    </TableRow>
                   </TableBody>
                 </Table>
               </Card>
@@ -881,6 +940,67 @@ const TeamBuildingProgram = () => {
               )}
 
               <div>
+                <Label className="text-base font-medium">{formText.package} *</Label>
+                <Select
+                  value={selectedPackage ?? ""}
+                  onValueChange={(value) => setValue("package", value, { shouldValidate: true })}
+                >
+                  <SelectTrigger className="mt-2" aria-label={formText.packageLabel}>
+                    <SelectValue placeholder={formText.selectPackagePlaceholder} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {pricing.packages.map((p) => {
+                      const blocked = !tbPackageAllowedAt(p, venue);
+                      return (
+                        <SelectItem key={p.key} value={p.key} disabled={blocked}>
+                          {p.label} · {p.duration}
+                          {blocked ? " (not at this venue)" : ""}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {fieldError(errors.package?.message || (selectedPackage ? liveRules.package : undefined))}
+                {pkg && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {pkg.activities}.{" "}
+                    {estimate?.entryAtGate
+                      ? "Forest entry is not included and is paid separately at the gate."
+                      : pkg.includesEntry
+                        ? "Forest entry is included."
+                        : ""}
+                  </p>
+                )}
+              </div>
+
+              {pkg?.includesAddOn && (
+                <div>
+                  <Label className="text-base font-medium">{formText.includedAddOn} *</Label>
+                  <Select
+                    value={includedAddOn ?? ""}
+                    onValueChange={(value) => setValue("includedAddOn", value, { shouldValidate: true })}
+                  >
+                    <SelectTrigger className="mt-2" aria-label={formText.includedAddOnLabel}>
+                      <SelectValue placeholder={formText.selectIncludedAddOnPlaceholder} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TB_INCLUDED_ADDONS.map((id) => {
+                        const blocked = id === "archery" && !!venue && !venue.archeryAllowed;
+                        return (
+                          <SelectItem key={id} value={id} disabled={blocked}>
+                            {tbAddOnLabel(id)}
+                            {blocked ? " (not at this venue)" : ""}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                  {fieldError(errors.includedAddOn?.message || (includedAddOn ? liveRules.includedAddOn : undefined))}
+                  <p className="text-sm text-muted-foreground mt-1">One add-on is part of the package price. Further add-ons are quoted.</p>
+                </div>
+              )}
+
+              <div>
                 <Label className="text-base font-medium">{formText.format} *</Label>
                 <Select
                   value={selectedFormat ?? ""}
@@ -891,13 +1011,15 @@ const TeamBuildingProgram = () => {
                   </SelectTrigger>
                   <SelectContent>
                     {Object.entries(TB_FORMAT_LABELS).map(([value, label]) => {
-                      const blocked = venue
+                      const notHere = venue
                         ? (value === "overnight" && !venue.overnightAllowed) || (venue.shortFormatOnly && value !== "2-3-hours")
                         : false;
+                      const notInPackage = !!pkg && !pkg.formats.includes(value);
+                      const blocked = notHere || notInPackage;
                       return (
                         <SelectItem key={value} value={value} disabled={blocked}>
                           {label}
-                          {blocked ? " (not at this venue)" : ""}
+                          {notHere ? " (not at this venue)" : notInPackage ? " (not in this package)" : ""}
                         </SelectItem>
                       );
                     })}
@@ -1029,7 +1151,8 @@ const TeamBuildingProgram = () => {
                 {estimate && estimate.calculatedTotal !== null ? (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      {estimate.groupSize} people × {formatKes(estimate.perPerson!)}
+                      {estimate.groupSize} people × {formatKes(estimate.perPerson!)} ({estimate.packageLabel}, {estimate.tierLabel} group rate
+                      {estimate.extraPerPerson > 0 ? `, including ${formatKes(estimate.extraPerPerson)} venue extra` : ""})
                       {estimate.eventFee > 0 ? ` + ${formatKes(estimate.eventFee)} event fee` : ""}
                     </p>
                     <p className="text-2xl font-bold text-primary">{formatKes(estimate.calculatedTotal)}</p>
@@ -1038,8 +1161,11 @@ const TeamBuildingProgram = () => {
                   <p className="text-sm text-muted-foreground">
                     {estimate?.quoted.length
                       ? "This booking is quoted by our team."
-                      : "Choose a venue, format and group size to see your estimate."}
+                      : "Choose a venue, package and group size to see your estimate."}
                   </p>
+                )}
+                {estimate?.entryAtGate && (
+                  <p className="text-sm mt-2">Forest entry is not included in this package and is paid separately at the gate.</p>
                 )}
                 {!!estimate?.quoted.length && (
                   <p className="text-sm mt-2">

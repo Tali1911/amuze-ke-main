@@ -23,6 +23,8 @@ export interface PartyExtraRate {
   price: number | null;
   per: "child" | "party";
   needsArchery: boolean;
+  /** True for an extra that brings a sound system, which some venues do not allow. */
+  needsSound: boolean;
 }
 
 export interface PartyVenueRate {
@@ -38,6 +40,8 @@ export interface PartyVenueRate {
   archeryAllowed: boolean;
   soundSystemAllowed: boolean;
   karura: boolean;
+  /** True for a forest venue with a gate entry fee (Karura, Ngong). */
+  forest: boolean;
 }
 
 export interface PartiesPricing {
@@ -46,8 +50,10 @@ export interface PartiesPricing {
   tierLimits: number[];
   extras: PartyExtraRate[];
   venues: PartyVenueRate[];
-  /** KES per adult added to the bill (forest entry); null until set, which makes adults a quoted item. */
+  /** KES per adult for forest entry; null means adults are not charged online and pay at the gate. */
   adultEntryRate: number | null;
+  /** Shown wherever the amount leaves out forest gate fees (adults attending, or a package without entry). */
+  gateFeeNote: string;
   /** KES to one US dollar, for the guide price only. */
   usdRate: number;
 }
@@ -58,28 +64,37 @@ export const PARTY_HOME_VENUE = "other";
 
 export const DEFAULT_PARTIES_PRICING: PartiesPricing = {
   packages: [
-    { key: "little-explorers", label: "Little Explorers", teenLabel: "Little Explorers", description: "For children aged 2 and under", rates: [1000, 1000, 1000], toddlerOnly: true, parkEntryIncluded: true },
+    { key: "little-explorers", label: "Little Explorers", teenLabel: "Little Explorers", description: "For children aged 2 and under", rates: [1200, 1200, 1200], toddlerOnly: true, parkEntryIncluded: true },
     { key: "pick-and-play", label: "Pick & Play", teenLabel: "Pick & Play", description: "Any 2 activities", rates: [1000, 1000, 1000], toddlerOnly: false, parkEntryIncluded: false },
-    { key: "amuse-party", label: "Amuse Party", teenLabel: "Adventure Package", description: "Up to 5 activities", rates: [1600, 1400, 1200], toddlerOnly: false, parkEntryIncluded: true },
-    { key: "ultimate-celebration", label: "Ultimate Celebration", teenLabel: "Ultimate Adventure", description: "", rates: [2100, 1900, 1700], toddlerOnly: false, parkEntryIncluded: true },
+    { key: "amuse-party", label: "Amuse Party", teenLabel: "Adventure Package", description: "Up to 5 activities", rates: [1700, 1500, 1300], toddlerOnly: false, parkEntryIncluded: true },
+    { key: "ultimate-celebration", label: "Ultimate Celebration", teenLabel: "Ultimate Adventure", description: "", rates: [2300, 2100, 1900], toddlerOnly: false, parkEntryIncluded: true },
   ],
   tierLimits: [15, 40],
   extras: [
-    { key: "face-painting", label: "Face painting", price: 700, per: "child", needsArchery: false },
-    { key: "balloon-art", label: "Balloon art", price: 700, per: "child", needsArchery: false },
-    { key: "archery", label: "Archery", price: null, per: "party", needsArchery: true },
-    { key: "decor", label: "Decoration and theming", price: null, per: "party", needsArchery: false },
-    { key: "catering", label: "Cake and catering", price: null, per: "party", needsArchery: false },
-    { key: "photography", label: "Photography", price: null, per: "party", needsArchery: false },
+    { key: "pinata", label: "Piñata", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "clown", label: "Clown", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "face-painting", label: "Face painting", price: null, per: "child", needsArchery: false, needsSound: false },
+    { key: "balloon-art", label: "Balloon art", price: null, per: "child", needsArchery: false, needsSound: false },
+    { key: "photo-booth", label: "Photo booth", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "bouncy-castle", label: "Bouncy castle", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "dj-sound", label: "DJ & sound system", price: null, per: "party", needsArchery: false, needsSound: true },
+    { key: "puppet-show", label: "Puppet show", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "mascot", label: "Mascot appearance", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "decor", label: "Birthday cake styling & décor", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "photography", label: "Photography", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "party-favours", label: "Party favours", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "catering", label: "Catering & cupcakes", price: null, per: "party", needsArchery: false, needsSound: false },
+    { key: "archery", label: "Archery", price: null, per: "party", needsArchery: true, needsSound: false },
   ],
   venues: [
-    { key: "karura-f", label: "Karura Forest Gate F (Sigiria)", maxPerDay: 1, lockOnPayment: true, quoteOnly: false, quoteReason: "", archeryAllowed: false, soundSystemAllowed: false, karura: true },
-    { key: "ngong", label: "Ngong Road Forest Sanctuary", maxPerDay: 0, lockOnPayment: true, quoteOnly: false, quoteReason: "", archeryAllowed: true, soundSystemAllowed: true, karura: false },
-    { key: "tigoni", label: "Tigoni", maxPerDay: 0, lockOnPayment: true, quoteOnly: false, quoteReason: "", archeryAllowed: false, soundSystemAllowed: true, karura: false },
-    { key: "other", label: "At my home or garden", maxPerDay: 0, lockOnPayment: false, quoteOnly: true, quoteReason: "Travel charge to your venue", archeryAllowed: false, soundSystemAllowed: true, karura: false },
-    { key: "overnight", label: "Overnight camping", maxPerDay: 0, lockOnPayment: false, quoteOnly: true, quoteReason: "Overnight camping programme", archeryAllowed: false, soundSystemAllowed: true, karura: false },
+    { key: "karura-f", label: "Karura Forest Gate F (Sigiria)", maxPerDay: 1, lockOnPayment: true, quoteOnly: false, quoteReason: "", archeryAllowed: false, soundSystemAllowed: false, karura: true, forest: true },
+    { key: "ngong", label: "Ngong Road Forest Sanctuary", maxPerDay: 0, lockOnPayment: true, quoteOnly: false, quoteReason: "", archeryAllowed: true, soundSystemAllowed: true, karura: false, forest: true },
+    { key: "tigoni", label: "Tigoni", maxPerDay: 0, lockOnPayment: true, quoteOnly: false, quoteReason: "", archeryAllowed: false, soundSystemAllowed: true, karura: false, forest: false },
+    { key: "other", label: "At my home or garden", maxPerDay: 0, lockOnPayment: false, quoteOnly: true, quoteReason: "Travel charge to your venue", archeryAllowed: false, soundSystemAllowed: true, karura: false, forest: false },
+    { key: "overnight", label: "Overnight camping", maxPerDay: 0, lockOnPayment: false, quoteOnly: true, quoteReason: "Overnight camping programme", archeryAllowed: false, soundSystemAllowed: true, karura: false, forest: false },
   ],
   adultEntryRate: null,
+  gateFeeNote: "This payment does not include forest gate fees, which are paid at the gate.",
   usdRate: 130,
 };
 
@@ -123,6 +138,7 @@ export const normalizePartiesPricing = (raw: unknown): PartiesPricing => {
       price: onRequest ? null : partyWhole(s.price, b.price ?? 0, 1),
       per: s.per === "party" || s.per === "child" ? (s.per as "child" | "party") : b.per,
       needsArchery: b.needsArchery,
+      needsSound: b.needsSound,
     };
   });
   const venues = base.venues.map((b) => {
@@ -137,6 +153,7 @@ export const normalizePartiesPricing = (raw: unknown): PartiesPricing => {
       archeryAllowed: bool(s, "archeryAllowed", b.archeryAllowed),
       soundSystemAllowed: bool(s, "soundSystemAllowed", b.soundSystemAllowed),
       karura: b.karura,
+      forest: b.forest,
     };
   });
   const savedLimits = Array.isArray(source.tierLimits) ? source.tierLimits : [];
@@ -149,6 +166,7 @@ export const normalizePartiesPricing = (raw: unknown): PartiesPricing => {
     extras,
     venues,
     adultEntryRate: adultUnset ? base.adultEntryRate : partyWhole(source.adultEntryRate, 0, 1) || null,
+    gateFeeNote: partyText(source.gateFeeNote, base.gateFeeNote, 240),
     usdRate: partyWhole(source.usdRate, base.usdRate, 1),
   };
 };
@@ -218,7 +236,10 @@ export interface PartyEstimate {
   payable: boolean;
   /** What our team still has to quote, in plain words. */
   quoted: string[];
+  /** Forest entry is part of the price (forest venue and a package that includes it). */
   parkEntryIncluded: boolean;
+  /** Some forest gate fees are left out of the amount and paid at the gate. */
+  entryAtGate: boolean;
 }
 
 const partyExtraKeys = (pricing: PartiesPricing, extras: unknown): string[] =>
@@ -226,7 +247,10 @@ const partyExtraKeys = (pricing: PartiesPricing, extras: unknown): string[] =>
     ? Array.from(new Set(extras.filter((e) => typeof e === "string" && !!partyExtra(pricing, e)) as string[]))
     : [];
 
-/** Children x tier rate + fixed-price extras + billed adults; anything else is listed as quoted and blocks paying in full. */
+/**
+ * Children x tier rate + fixed-price extras (+ adults when an adult entry rate is set). On-request extras and quoted
+ * venues block paying in full; adults without a rate do not: their forest entry is paid at the gate.
+ */
 export const estimateParty = (input: PartyBookingInput, pricing: PartiesPricing): PartyEstimate => {
   const venue = partyVenue(pricing, input.venue);
   const pkg = partyPackage(pricing, input.package);
@@ -251,10 +275,10 @@ export const estimateParty = (input: PartyBookingInput, pricing: PartiesPricing)
     lines.push({ description: `${extra.label}${extra.per === "child" ? " (per child)" : ""}`, quantity, unit_price: extra.price, line_total: quantity * extra.price });
   });
   if (adults > 0) {
-    if (pricing.adultEntryRate === null) quoted.push("Forest entry for adults");
-    else lines.push({ description: "Adults added to the bill (forest entry)", quantity: adults, unit_price: pricing.adultEntryRate, line_total: adults * pricing.adultEntryRate });
+    if (pricing.adultEntryRate !== null) lines.push({ description: "Adults added to the bill (forest entry)", quantity: adults, unit_price: pricing.adultEntryRate, line_total: adults * pricing.adultEntryRate });
   }
 
+  const forest = !!venue && venue.forest;
   const priced = !!pkg && children !== null;
   const calculatedTotal = priced ? lines.reduce((sum, l) => sum + l.line_total, 0) : null;
   const packageFits = !!pkg && (band === null || pkg.toddlerOnly === (band === "toddler"));
@@ -267,7 +291,8 @@ export const estimateParty = (input: PartyBookingInput, pricing: PartiesPricing)
     calculatedTotal,
     payable: !!venue && packageFits && calculatedTotal !== null && calculatedTotal > 0 && quoted.length === 0,
     quoted,
-    parkEntryIncluded: !!venue && venue.karura && !!pkg && pkg.parkEntryIncluded,
+    parkEntryIncluded: forest && !!pkg && pkg.parkEntryIncluded,
+    entryAtGate: forest && ((!!pkg && !pkg.parkEntryIncluded) || (adults > 0 && pricing.adultEntryRate === null)),
   };
 };
 
@@ -312,6 +337,8 @@ export const partyRuleErrors = (
   }
   const needsArchery = partyExtraKeys(pricing, input.extras).some((key) => partyExtra(pricing, key)!.needsArchery);
   if (venue && needsArchery && !venue.archeryAllowed) errors.extras = `Archery is not available at ${venue.label}`;
+  else if (venue && !venue.soundSystemAllowed && partyExtraKeys(pricing, input.extras).some((key) => partyExtra(pricing, key)!.needsSound))
+    errors.extras = `Sound systems are not allowed at ${venue.label}`;
   if (partyWhole(input.childrenCount, -1, 1) < 1) errors.childrenCount = "Enter the number of children as a whole number, at least 1";
   const adultsText = input.adultsBilled === undefined || input.adultsBilled === null || input.adultsBilled === "" ? 0 : input.adultsBilled;
   if (partyWhole(adultsText, -1) < 0) errors.adultsBilled = "Enter the number of adults as a whole number (leave empty if none)";

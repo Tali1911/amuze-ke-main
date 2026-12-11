@@ -4,7 +4,9 @@ import {
   DEFAULT_TB_PRICING,
   TeamBuildingPricing,
   estimateTeamBuilding,
+  tbAddOnLabel,
   tbExtraLabel,
+  tbPackage,
   tbVenue,
 } from './teamBuildingPricing';
 
@@ -56,6 +58,7 @@ export interface TeamBuildingRow {
   format?: unknown;
   programme?: unknown;
   package?: unknown;
+  included_addon?: unknown;
   team_change_note?: unknown;
   location?: unknown;
   custom_location?: unknown;
@@ -81,8 +84,14 @@ const text = (value: unknown) => (typeof value === 'string' && value.trim() ? va
 export const tbRowExtras = (row: TeamBuildingRow | null | undefined): string[] =>
   Array.isArray(row?.extras) ? (row!.extras as unknown[]).filter((e): e is string => typeof e === 'string') : [];
 
+/** The booking's fields in the shape the price rules read. */
+export const tbBookingInput = (row: TeamBuildingRow) => ({
+  venue: row.location, package: row.package, includedAddOn: row.included_addon, format: row.format,
+  groupSize: row.group_size, extras: row.extras, decor: row.decor, catering: row.catering, programme: row.programme,
+});
+
 /** What staff see for a booking; old rows without the new columns read as "Not provided". */
-export const teamBuildingSummary = (row: TeamBuildingRow | null | undefined) => {
+export const teamBuildingSummary = (row: TeamBuildingRow | null | undefined, pricing: TeamBuildingPricing = DEFAULT_TB_PRICING) => {
   const total = row?.estimated_total == null || row.estimated_total === '' ? null : Number(row.estimated_total);
   const status = text(row?.status) || 'pending';
   const payment = text(row?.payment_status) || 'unpaid';
@@ -90,6 +99,9 @@ export const teamBuildingSummary = (row: TeamBuildingRow | null | undefined) => 
     organisation: text(row?.organisation) || 'Not provided',
     contactPerson: text(row?.contact_person) || 'Not provided',
     groupSize: row?.group_size == null ? 'Not provided' : String(row.group_size),
+    // Bookings made before packages existed carry the old form's values, which are not packages.
+    package: tbPackage(pricing, row?.package)?.label || 'Not provided',
+    includedAddOn: tbAddOnLabel(row?.included_addon),
     format: TB_FORMAT_LABELS[text(row?.format)] || text(row?.format) || 'Not provided',
     programme: TB_PROGRAMME_LABELS[text(row?.programme)] || text(row?.programme) || 'Not provided',
     teamChange: text(row?.team_change_note) || 'Not provided',
@@ -107,14 +119,14 @@ export const teamBuildingSummary = (row: TeamBuildingRow | null | undefined) => 
 const safeSheetText = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
 
 export const TEAM_BUILDING_EXPORT_HEADERS = [
-  'Organisation', 'Contact Person', 'Group Size', 'Format', 'Programme', 'Extras',
+  'Organisation', 'Contact Person', 'Group Size', 'Package', 'Included Add-on', 'Format', 'Programme', 'Extras',
   'Estimate', 'Booking Status', 'Payment', 'Quote Number', 'Payment Reference', 'What Has Changed',
 ];
 
 export const teamBuildingExportCells = (row: TeamBuildingRow | null | undefined): string[] => {
   const s = teamBuildingSummary(row);
   return [
-    safeSheetText(s.organisation), safeSheetText(s.contactPerson), s.groupSize, s.format, s.programme,
+    safeSheetText(s.organisation), safeSheetText(s.contactPerson), s.groupSize, s.package, s.includedAddOn, s.format, s.programme,
     s.extras.join('; '), s.estimate, s.status, s.payment, s.quoteNumber, s.reference, safeSheetText(s.teamChange),
   ];
 };
@@ -130,16 +142,20 @@ export interface TbDocumentLine {
 export const teamBuildingDocument = (row: TeamBuildingRow, pricing: TeamBuildingPricing = DEFAULT_TB_PRICING) => {
   const summary = teamBuildingSummary(row);
   const venueLabel = locationDisplay(row, 'team-building').label;
-  const estimate = estimateTeamBuilding(
-    { venue: row.location, format: row.format, groupSize: row.group_size, extras: row.extras, decor: row.decor, catering: row.catering },
-    pricing,
-  );
+  const estimate = estimateTeamBuilding(tbBookingInput(row), pricing);
   const stored = row.estimated_total == null || row.estimated_total === '' ? null : Number(row.estimated_total);
-  const title = `Team building: ${summary.programme}, ${summary.format}, ${venueLabel}, ${eventDateLabel(row)}`;
+  const packagePart = estimate.packageLabel ? `${estimate.packageLabel}, ` : '';
+  const title = `Team building: ${packagePart}${summary.programme}, ${summary.format}, ${venueLabel}, ${eventDateLabel(row)}`;
   const lines: TbDocumentLine[] = [];
   // The stored figure is what the client was shown; rates may have changed in the editor since.
-  if (stored !== null && Number.isFinite(stored) && estimate.calculatedTotal === stored && estimate.perPerson !== null && estimate.groupSize) {
-    lines.push({ description: `${title} (per person)`, quantity: estimate.groupSize, unit_price: estimate.perPerson, line_total: estimate.groupSize * estimate.perPerson });
+  if (stored !== null && Number.isFinite(stored) && estimate.calculatedTotal === stored && estimate.packageRate !== null && estimate.groupSize) {
+    lines.push({
+      description: `${title} (per person, ${estimate.tierLabel} group rate)`,
+      quantity: estimate.groupSize, unit_price: estimate.packageRate, line_total: estimate.groupSize * estimate.packageRate,
+    });
+    if (estimate.extraPerPerson > 0) {
+      lines.push({ description: `${venueLabel} venue extra (per person)`, quantity: estimate.groupSize, unit_price: estimate.extraPerPerson, line_total: estimate.groupSize * estimate.extraPerPerson });
+    }
     if (estimate.eventFee > 0) lines.push({ description: 'Event fee', quantity: 1, unit_price: estimate.eventFee, line_total: estimate.eventFee });
   } else {
     const amount = stored !== null && Number.isFinite(stored) ? stored : 0;
@@ -147,6 +163,8 @@ export const teamBuildingDocument = (row: TeamBuildingRow, pricing: TeamBuilding
   }
   const total = lines.reduce((sum, l) => sum + l.line_total, 0);
   const notes = [
+    summary.includedAddOn ? `Included add-on: ${summary.includedAddOn}.` : '',
+    estimate.entryAtGate ? 'Forest entry is not included and is paid separately at the gate.' : '',
     estimate.quoted.length ? `Quoted separately by our team: ${estimate.quoted.join(', ')}.` : '',
     'Final pricing depends on group size, venue and activities.',
   ].filter(Boolean).join(' ');

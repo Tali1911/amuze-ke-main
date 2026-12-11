@@ -106,7 +106,8 @@ const VENUE_SWITCHES: Array<{ key: keyof TeamBuildingVenueRate; label: string }>
   { key: "overnightAllowed", label: "Overnights allowed" },
   { key: "archeryAllowed", label: "Archery available" },
   { key: "soundSystemAllowed", label: "Sound systems allowed" },
-  { key: "shortFormatOnly", label: "2–3 hours only" },
+  { key: "quoted", label: "Always quoted" },
+  { key: "shortFormatOnly", label: "Team Starter (2–3 hours) only" },
   { key: "lockOnPayment", label: "Lock the date when paid" },
 ];
 
@@ -163,6 +164,16 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
     setConfig((c) => ({
       ...c,
       pricing: { ...c.pricing, venues: c.pricing.venues.map((v, i) => (i === index ? ({ ...v, ...patch } as TeamBuildingVenueRate) : v)) },
+    }));
+  const setPackage = (index: number, patch: Record<string, unknown>) =>
+    setConfig((c) => ({
+      ...c,
+      pricing: { ...c.pricing, packages: c.pricing.packages.map((p, i) => (i === index ? ({ ...p, ...patch } as typeof p) : p)) },
+    }));
+  const setTierLimit = (index: number, value: string) =>
+    setConfig((c) => ({
+      ...c,
+      pricing: { ...c.pricing, tierLimits: c.pricing.tierLimits.map((l, i) => (i === index ? (value as unknown as number) : l)) },
     }));
   const setPricingNumber = (key: "minGroupSize" | "parallelCircuitsAbove" | "overnightNoticeDays", value: string) =>
     setConfig((c) => ({ ...c, pricing: { ...c.pricing, [key]: value as unknown as number } }));
@@ -235,9 +246,45 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
 
             <TabsContent value="rates" className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                These rates drive the price estimate on the form, the amount charged for "Pay in full" and the "From" column on the page.
-                Leave the price per person empty for a venue that is always quoted.
+                These rates drive the rates table on the page, the price estimate on the form and the amount charged for "Pay in full".
+                Each package has a price per person for small, medium and large groups.
               </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <TextField label="Small group: up to (people)" value={String(config.pricing.tierLimits[0])} onChange={(v) => setTierLimit(0, v)} />
+                <TextField label="Medium group: up to (people)" value={String(config.pricing.tierLimits[1])} onChange={(v) => setTierLimit(1, v)} />
+              </div>
+              {config.pricing.packages.map((pkg, index) => (
+                <div key={pkg.key} className="border rounded-lg p-3 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Package name</Label>
+                      <Input value={pkg.label} onChange={(e) => setPackage(index, { label: e.target.value })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Activities</Label>
+                      <Input value={pkg.activities} onChange={(e) => setPackage(index, { activities: e.target.value })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Duration</Label>
+                      <Input value={pkg.duration} onChange={(e) => setPackage(index, { duration: e.target.value })} />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {["Small group", "Medium group", "Large group"].map((band, tier) => (
+                      <div key={band} className="space-y-1">
+                        <Label className="text-xs">{band} (KES per person)</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          aria-label={`${pkg.label} ${band.toLowerCase()} price per person`}
+                          value={pkg.rates[tier] ?? ""}
+                          onChange={(e) => setPackage(index, { rates: pkg.rates.map((r, i) => (i === tier ? e.target.value : r)) })}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
               {config.pricing.venues.map((venue, index) => (
                 <div key={venue.key} className="border rounded-lg p-3 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -246,13 +293,13 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
                       <Input value={venue.label} onChange={(e) => setVenue(index, { label: e.target.value })} />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Price per person (KES)</Label>
+                      <Label className="text-xs">Extra per person (KES, on top of the package)</Label>
                       <Input
                         type="number"
                         min={0}
-                        aria-label={`${venue.label} price per person`}
-                        value={venue.perPerson ?? ""}
-                        onChange={(e) => setVenue(index, { perPerson: e.target.value === "" ? null : e.target.value })}
+                        aria-label={`${venue.label} extra per person`}
+                        value={venue.extraPerPerson}
+                        onChange={(e) => setVenue(index, { extraPerPerson: e.target.value })}
                       />
                     </div>
                     <div className="space-y-1">
@@ -281,17 +328,6 @@ export const TeamBuildingEditor: React.FC<TeamBuildingEditorProps> = ({ isOpen, 
                 <TextField label="Parallel circuits above (people)" value={String(config.pricing.parallelCircuitsAbove)} onChange={(v) => setPricingNumber("parallelCircuitsAbove", v)} />
                 <TextField label="Overnight notice (days)" value={String(config.pricing.overnightNoticeDays)} onChange={(v) => setPricingNumber("overnightNoticeDays", v)} />
               </div>
-              <RowsEditor
-                title="Venues and rates table"
-                rows={content.venueRows}
-                fields={[
-                  { key: "venue", label: "Venue" },
-                  { key: "activities", label: "Activities" },
-                  { key: "duration", label: "Duration" },
-                  { key: "from", label: "From (only for rows without a rate above)" },
-                ]}
-                onChange={(rows) => setContent("venueRows", rows)}
-              />
               <TextField label="Note under the rates table" value={content.ratesNote} onChange={(v) => setContent("ratesNote", v)} rows={2} />
               <RowsEditor
                 title="Extras table"

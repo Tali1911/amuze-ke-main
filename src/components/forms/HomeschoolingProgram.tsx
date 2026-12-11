@@ -1,5 +1,5 @@
 import { resolveProgramFormText } from "@/lib/programFormText";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClientAuth } from "@/hooks/useClientAuth";
 import SignUpBenefitsDialog from "@/components/SignUpBenefitsDialog";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
@@ -94,6 +94,8 @@ const HomeschoolingProgram = () => {
   const { config, isLoading, refresh } = useHomeschoolingPageConfig();
   const formText = resolveProgramFormText("homeschooling", config?.formConfig?.text);
 
+  const submitActionRef = useRef<"register" | "pay">("register");
+  const [registrationType, setRegistrationType] = useState<"online_only" | "online_paid">("online_only");
   const [showQRModal, setShowQRModal] = useState(false);
   const [registrationResult, setRegistrationResult] = useState<CampRegistration | null>(null);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>("");
@@ -400,7 +402,54 @@ const HomeschoolingProgram = () => {
       await recordSubmission(data, "homeschooling");
 
       reset();
-      setShowQRModal(true);
+
+      // The booking is already saved; payment problems never undo it.
+      if (submitActionRef.current === "pay" && totalAmount > 0) {
+        try {
+          const { supabase } = await import("@/integrations/supabase/client");
+          const { openPaystackCheckout, generatePaystackReference } = await import("@/lib/paystack");
+          await openPaystackCheckout({
+            email: data.email,
+            amountKES: totalAmount,
+            reference: generatePaystackReference("AMU"),
+            metadata: {
+              registrationId: result.id,
+              registrationNumber: result.registration_number,
+              parentName: data.parentName,
+              programName: `Homeschool — ${packageName}`,
+            },
+            onSuccess: async (ref) => {
+              try {
+                const { data: verifyData, error: verifyErr } = await supabase.functions.invoke("paystack-verify", {
+                  body: { reference: ref, registrationId: result.id },
+                });
+                if (verifyErr) throw verifyErr;
+                if (!verifyData?.success) throw new Error(verifyData?.error || "Verification failed");
+                toast.success("Payment received. Thank you!");
+                setRegistrationType("online_paid");
+              } catch (e) {
+                console.error("Verify error:", e);
+                toast.error(`Payment processed but verification failed. Reference: ${ref}`);
+              } finally {
+                setShowQRModal(true);
+              }
+            },
+            onClose: () => {
+              toast.info("Payment cancelled. You can complete it later from My Registrations.");
+              setRegistrationType("online_only");
+              setShowQRModal(true);
+            },
+          });
+        } catch (e) {
+          console.error("Paystack init error:", e);
+          toast.error("Could not start online payment. Please try again from My Registrations.");
+          setRegistrationType("online_only");
+          setShowQRModal(true);
+        }
+      } else {
+        setRegistrationType("online_only");
+        setShowQRModal(true);
+      }
     } catch (error: any) {
       console.error("Registration error:", error);
       console.error("Error details:", error?.message, error?.details, error?.hint);
@@ -799,9 +848,14 @@ const HomeschoolingProgram = () => {
               </div>
 
               {totalAmount > 0 && (
-                <div className="bg-primary/10 rounded-lg p-4 flex items-center justify-between">
-                  <span className="font-medium">Total Amount</span>
-                  <span className="text-xl font-bold text-primary">KES {totalAmount.toLocaleString()}</span>
+                <div className="bg-primary/10 rounded-lg p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">Total Amount</span>
+                    <span className="text-xl font-bold text-primary">KES {totalAmount.toLocaleString()}</span>
+                  </div>
+                  {formText.addOnsNotInPayment && (
+                    <p className="text-sm text-muted-foreground mt-2">{formText.addOnsNotInPayment}</p>
+                  )}
                 </div>
               )}
 
@@ -897,11 +951,31 @@ const HomeschoolingProgram = () => {
 
               <RefundPolicyDialog />
 
-              <Button type="submit" className="w-full h-12 text-base" disabled={isSubmitting}>
-                {isSubmitting
-                  ? config?.formConfig?.messages?.loadingMessage || "Submitting..."
-                  : config?.formConfig?.buttons?.submit || "Enroll Now"}
-              </Button>
+              <div className="grid gap-3">
+                <Button
+                  type="submit"
+                  variant={totalAmount > 0 ? "outline" : "default"}
+                  className="w-full h-12 text-base"
+                  disabled={isSubmitting}
+                  onClick={() => { submitActionRef.current = "register"; }}
+                >
+                  {isSubmitting
+                    ? config?.formConfig?.messages?.loadingMessage || "Submitting..."
+                    : totalAmount > 0
+                      ? formText.registerOnly
+                      : config?.formConfig?.buttons?.submit || "Enroll Now"}
+                </Button>
+                {totalAmount > 0 && (
+                  <Button
+                    type="submit"
+                    className="w-full h-12 text-base"
+                    disabled={isSubmitting}
+                    onClick={() => { submitActionRef.current = "pay"; }}
+                  >
+                    {formText.registerAndPay}
+                  </Button>
+                )}
+              </div>
             </form>
           </Card>
         </div>
@@ -913,7 +987,7 @@ const HomeschoolingProgram = () => {
           onOpenChange={setShowQRModal}
           registration={registrationResult}
           qrCodeDataUrl={qrCodeDataUrl}
-          registrationType="online_only"
+          registrationType={registrationType}
         />
       )}
     </div>

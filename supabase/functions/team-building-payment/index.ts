@@ -13,16 +13,23 @@ const { normalizeTbPricing, estimateTeamBuilding, tbRuleErrors, tbShouldLock }: 
 // into supabase/functions/team-building-payment/index.ts so the server prices bookings the same way.
 const TB_OWN_VENUE = "other";
 const TB_FORMATS = ["2-3-hours", "half-day", "full-day", "overnight"];
+const TB_INCLUDED_ADDONS = ["archery", "painting", "mountain-biking"];
 const TB_QUOTED_EXTRAS = ["archery", "add-on-activities", "speaker", "conference-room", "sound-system", "transport", "accommodation"];
 const DEFAULT_TB_PRICING = {
     venues: [
-        { key: "karura-gate-f", label: "Karura Forest Gate F", perPerson: 1500, eventFee: 0, overnightAllowed: false, archeryAllowed: false, soundSystemAllowed: false, shortFormatOnly: false, lockOnPayment: true },
-        { key: "karura-gate-a", label: "Karura Forest Gate A", perPerson: 2500, eventFee: 0, overnightAllowed: false, archeryAllowed: false, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
-        { key: "ngong", label: "Ngong Road Forest Sanctuary", perPerson: 1500, eventFee: 0, overnightAllowed: true, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
-        { key: "rowallan", label: "Rowallan Camp", perPerson: 1500, eventFee: 0, overnightAllowed: true, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
-        { key: "bracken-hurst", label: "Bracken Hurst", perPerson: null, eventFee: 0, overnightAllowed: true, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
-        { key: "other", label: "Your own venue", perPerson: 1000, eventFee: 2000, overnightAllowed: false, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: true, lockOnPayment: false },
+        { key: "karura-gate-f", label: "Karura Forest Gate F", quoted: false, extraPerPerson: 0, eventFee: 0, overnightAllowed: false, archeryAllowed: false, soundSystemAllowed: false, shortFormatOnly: false, lockOnPayment: true },
+        { key: "karura-gate-a", label: "Karura Forest Gate A", quoted: false, extraPerPerson: 1000, eventFee: 0, overnightAllowed: false, archeryAllowed: false, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
+        { key: "ngong", label: "Ngong Road Forest Sanctuary", quoted: false, extraPerPerson: 0, eventFee: 0, overnightAllowed: true, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
+        { key: "rowallan", label: "Rowallan Camp", quoted: false, extraPerPerson: 0, eventFee: 0, overnightAllowed: true, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
+        { key: "bracken-hurst", label: "Bracken Hurst", quoted: true, extraPerPerson: 0, eventFee: 0, overnightAllowed: true, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: false, lockOnPayment: true },
+        { key: "other", label: "Your own venue", quoted: false, extraPerPerson: 0, eventFee: 2000, overnightAllowed: false, archeryAllowed: true, soundSystemAllowed: true, shortFormatOnly: true, lockOnPayment: false },
     ],
+    packages: [
+        { key: "starter", label: "Team Starter", activities: "Any 2 · forest entry not included", duration: "2–3 hours", rates: [1000, 1000, 1000], formats: ["2-3-hours"], includesEntry: false, includesAddOn: false },
+        { key: "challenge", label: "Team Challenge", activities: "Up to 5 activities", duration: "Half day", rates: [1700, 1500, 1300], formats: ["half-day", "overnight"], includesEntry: true, includesAddOn: false },
+        { key: "ultimate", label: "Team Ultimate", activities: "5 activities + 1 add-on", duration: "Half to full day", rates: [2300, 2100, 1900], formats: ["half-day", "full-day", "overnight"], includesEntry: true, includesAddOn: true },
+    ],
+    tierLimits: [15, 40],
     minGroupSize: 15,
     parallelCircuitsAbove: 120,
     overnightNoticeDays: 28,
@@ -38,11 +45,13 @@ const normalizeTbPricing = (raw) => {
     const venues = DEFAULT_TB_PRICING.venues.map((base) => {
         const saved = savedVenues.find((v) => v && v.key === base.key) || {};
         const bool = (key) => (typeof saved[key] === "boolean" ? saved[key] : base[key]);
-        const quoted = saved.perPerson === null || saved.perPerson === "" || (saved.perPerson === undefined && base.perPerson === null);
+        // Pages saved before packages stored a venue price; an empty one meant "always quoted".
+        const quoted = typeof saved.quoted === "boolean" ? saved.quoted : saved.perPerson === null || saved.perPerson === "" ? true : base.quoted;
         return {
             key: base.key,
             label: typeof saved.label === "string" && saved.label.trim() ? saved.label.trim().slice(0, 80) : base.label,
-            perPerson: quoted ? null : tbWholeNumber(saved.perPerson, base.perPerson ?? 0, 1),
+            quoted,
+            extraPerPerson: tbWholeNumber(saved.extraPerPerson, base.extraPerPerson),
             eventFee: tbWholeNumber(saved.eventFee, base.eventFee),
             overnightAllowed: bool("overnightAllowed"),
             archeryAllowed: bool("archeryAllowed"),
@@ -51,14 +60,45 @@ const normalizeTbPricing = (raw) => {
             lockOnPayment: bool("lockOnPayment"),
         };
     });
+    const savedPackages = Array.isArray(source.packages) ? source.packages : [];
+    const words = (value, fallback, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : fallback);
+    const packages = DEFAULT_TB_PRICING.packages.map((base) => {
+        const saved = savedPackages.find((p) => p && p.key === base.key) || {};
+        const savedRates = Array.isArray(saved.rates) ? saved.rates : [];
+        return {
+            ...base,
+            label: words(saved.label, base.label, 60),
+            activities: words(saved.activities, base.activities, 120),
+            duration: words(saved.duration, base.duration, 60),
+            rates: base.rates.map((rate, i) => tbWholeNumber(savedRates[i], rate, 1)),
+            formats: [...base.formats],
+        };
+    });
+    const savedLimits = Array.isArray(source.tierLimits) ? source.tierLimits : [];
+    const small = tbWholeNumber(savedLimits[0], DEFAULT_TB_PRICING.tierLimits[0], 1);
+    const medium = Math.max(small + 1, tbWholeNumber(savedLimits[1], DEFAULT_TB_PRICING.tierLimits[1], 1));
     return {
         venues,
+        packages,
+        tierLimits: [small, medium],
         minGroupSize: tbWholeNumber(source.minGroupSize, DEFAULT_TB_PRICING.minGroupSize, 1),
         parallelCircuitsAbove: tbWholeNumber(source.parallelCircuitsAbove, DEFAULT_TB_PRICING.parallelCircuitsAbove, 1),
         overnightNoticeDays: tbWholeNumber(source.overnightNoticeDays, DEFAULT_TB_PRICING.overnightNoticeDays),
     };
 };
 const tbVenue = (pricing, venue) => pricing.venues.find((v) => v.key === venue) || null;
+const tbPackage = (pricing, key) => pricing.packages.find((p) => p.key === key) || null;
+/** 0, 1 or 2: the group-size band that sets the per-person rate. */
+const tbTier = (pricing, groupSize) => groupSize <= pricing.tierLimits[0] ? 0 : groupSize <= pricing.tierLimits[1] ? 1 : 2;
+const tbTierLabel = (pricing, tier) => tier === 0 ? `Up to ${pricing.tierLimits[0]}` : tier === 1 ? `${pricing.tierLimits[0] + 1} – ${pricing.tierLimits[1]}` : `${pricing.tierLimits[1] + 1}+`;
+/** Client venues take only the 2-3 hour package. */
+const tbPackageAllowedAt = (pkg, venue) => !venue || !venue.shortFormatOnly || pkg.formats.every((f) => f === "2-3-hours");
+const TB_ADDON_LABELS = {
+    archery: "Archery",
+    painting: "Canvas or T-shirt painting",
+    "mountain-biking": "Mountain biking",
+};
+const tbAddOnLabel = (id) => (typeof id === "string" && TB_ADDON_LABELS[id]) || "";
 const TB_EXTRA_LABELS = {
     archery: "Archery",
     "add-on-activities": "Add-on activities",
@@ -69,9 +109,10 @@ const TB_EXTRA_LABELS = {
     accommodation: "Accommodation and night cover",
 };
 const tbExtraLabel = (id) => TB_EXTRA_LABELS[id] || id;
-/** Group size x venue rate + event fee; anything else is listed as quoted and blocks paying in full. */
+/** Group size x (package rate for the size band + venue extra) + event fee; anything else is listed as quoted and blocks paying in full. */
 const estimateTeamBuilding = (input, pricing) => {
     const venue = tbVenue(pricing, input.venue);
+    const pkg = tbPackage(pricing, input.package);
     const size = tbWholeNumber(input.groupSize, -1, 1);
     const groupSize = size >= 1 ? size : null;
     const extras = Array.isArray(input.extras) ? input.extras.filter((e) => typeof e === "string" && TB_QUOTED_EXTRAS.includes(e)) : [];
@@ -79,28 +120,40 @@ const estimateTeamBuilding = (input, pricing) => {
     const overnight = input.format === "overnight";
     if (overnight)
         quoted.push("Overnight programme (venue and tier)");
-    if (venue && venue.perPerson === null)
+    if (venue && venue.quoted)
         quoted.push(`${venue.label} venue rate`);
     extras.forEach((e) => quoted.push(tbExtraLabel(e)));
     if (input.decor === true)
         quoted.push("Décor and branding");
     if (input.catering === true)
         quoted.push("Meals and catering");
-    const priced = !!venue && venue.perPerson !== null && groupSize !== null && !overnight;
-    const calculatedTotal = priced ? groupSize * venue.perPerson + venue.eventFee : null;
-    const formatKnown = typeof input.format === "string" && TB_FORMATS.includes(input.format);
+    const tier = groupSize !== null ? tbTier(pricing, groupSize) : null;
+    const packageRate = pkg && tier !== null ? pkg.rates[tier] : null;
+    const extraPerPerson = venue ? venue.extraPerPerson : 0;
+    const formatFits = !!pkg && typeof input.format === "string" && pkg.formats.includes(input.format);
+    const priced = !!venue && !venue.quoted && !!pkg && tbPackageAllowedAt(pkg, venue) && packageRate !== null && formatFits && !overnight;
+    const perPerson = packageRate !== null && venue && !venue.quoted ? packageRate + extraPerPerson : null;
+    const calculatedTotal = priced ? groupSize * perPerson + venue.eventFee : null;
     return {
-        perPerson: venue ? venue.perPerson : null,
+        packageKey: pkg ? pkg.key : null,
+        packageLabel: pkg ? pkg.label : null,
+        tier,
+        tierLabel: tier !== null ? tbTierLabel(pricing, tier) : null,
+        packageRate,
+        extraPerPerson,
+        perPerson,
+        entryAtGate: !!pkg && !pkg.includesEntry && !!venue && !venue.shortFormatOnly,
         eventFee: venue ? venue.eventFee : 0,
         groupSize,
         calculatedTotal,
-        payable: calculatedTotal !== null && calculatedTotal > 0 && quoted.length === 0 && formatKnown && groupSize >= pricing.minGroupSize,
+        payable: calculatedTotal !== null && calculatedTotal > 0 && quoted.length === 0 && groupSize >= pricing.minGroupSize,
         quoted,
     };
 };
 /** Venue rules that the form enforces and the server re-checks before taking a payment as final. */
 const tbRuleErrors = (input, pricing) => {
     const venue = tbVenue(pricing, input.venue);
+    const pkg = tbPackage(pricing, input.package);
     const errors = {};
     const extras = Array.isArray(input.extras) ? input.extras : [];
     if (venue) {
@@ -116,6 +169,25 @@ const tbRuleErrors = (input, pricing) => {
             errors.extras = `Archery is not available at ${venue.label}`;
         else if (extras.includes("sound-system") && !venue.soundSystemAllowed)
             errors.extras = `Sound systems are not allowed at ${venue.label}`;
+    }
+    if (!pkg)
+        errors.package = "Please select a package";
+    else if (!tbPackageAllowedAt(pkg, venue)) {
+        const allowed = pricing.packages.filter((p) => tbPackageAllowedAt(p, venue)).map((p) => p.label).join(" or ");
+        errors.package = `At your own venue we run ${allowed || "the 2–3 hour package"} only`;
+    }
+    else {
+        if (!errors.format && typeof input.format === "string" && input.format && !pkg.formats.includes(input.format)) {
+            errors.format = `${pkg.label} runs as: ${pkg.duration}. Choose another format or package`;
+        }
+        if (pkg.includesAddOn) {
+            if (typeof input.includedAddOn !== "string" || !TB_INCLUDED_ADDONS.includes(input.includedAddOn)) {
+                errors.includedAddOn = `Choose the add-on included in ${pkg.label}`;
+            }
+            else if (input.includedAddOn === "archery" && venue && !venue.archeryAllowed) {
+                errors.includedAddOn = `Archery is not available at ${venue.label}`;
+            }
+        }
     }
     if (!errors.format && input.programme === "pundamilia" && input.format && input.format !== "overnight") {
         errors.format = "Pundamilia is the overnight programme: choose the Overnight format";
@@ -237,7 +309,7 @@ Deno.serve(async (req) => {
       .maybeSingle()
     const pricing = normalizeTbPricing((page as any)?.metadata?.pageConfig?.pricing)
     const booking = {
-      venue: reg.location, format: reg.format, groupSize: reg.group_size, extras: reg.extras,
+      venue: reg.location, package: reg.package, includedAddOn: reg.included_addon, format: reg.format, groupSize: reg.group_size, extras: reg.extras,
       decor: reg.decor, catering: reg.catering, programme: reg.programme,
     }
     const estimate = estimateTeamBuilding(booking, pricing)
@@ -355,9 +427,12 @@ Deno.serve(async (req) => {
         const { data: numData } = await supabase.rpc('generate_invoice_number')
         invoiceNumber = (numData as string) || `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`
         const total = estimate.calculatedTotal!
-        const label = `Team building, ${reg.venue || reg.location}, ${reg.event_date}`
+        const label = `Team building, ${estimate.packageLabel}, ${reg.venue || reg.location}, ${reg.event_date}`
         const items = [
-          { description: `${label} (per person)`, quantity: estimate.groupSize, unit_price: estimate.perPerson, discount_percent: 0, discount_amount: 0, line_total: estimate.groupSize! * estimate.perPerson! },
+          { description: `${label} (per person, ${estimate.tierLabel} group rate)`, quantity: estimate.groupSize, unit_price: estimate.packageRate, discount_percent: 0, discount_amount: 0, line_total: estimate.groupSize! * estimate.packageRate! },
+          ...(estimate.extraPerPerson > 0
+            ? [{ description: 'Venue extra (per person)', quantity: estimate.groupSize, unit_price: estimate.extraPerPerson, discount_percent: 0, discount_amount: 0, line_total: estimate.groupSize! * estimate.extraPerPerson }]
+            : []),
           ...(estimate.eventFee > 0
             ? [{ description: 'Event fee', quantity: 1, unit_price: estimate.eventFee, discount_percent: 0, discount_amount: 0, line_total: estimate.eventFee }]
             : []),

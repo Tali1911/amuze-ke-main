@@ -1,50 +1,48 @@
 import { CampRegistration } from "@/types/campRegistration";
-import { resolveCampAmountPaid } from "@/utils/campPayment";
+import { CampReceipt, receiptStatusLabel, receiptTotals } from "@/utils/campReceipt";
 import { formatShortDate } from "@/utils/dateMapper";
 
 interface ReceiptOptions {
   registration: CampRegistration;
+  /** Attended-day charges for this booking; the receipt never bills a booked day without a check-in. */
+  receipt: CampReceipt;
   amountPaid: number;
-  totalAmount: number;
   discountAmount: number;
   paymentMethod?: string;
   paymentReference?: string;
 }
 
 export function printCampReceipt(opts: ReceiptOptions) {
-  const { registration, amountPaid, totalAmount, discountAmount, paymentMethod, paymentReference } = opts;
-  const netTotal = Math.max(0, totalAmount - (discountAmount || 0));
-  const resolvedAmountPaid = resolveCampAmountPaid(registration, amountPaid, netTotal);
-  const balance = Math.max(0, netTotal - resolvedAmountPaid);
-  const refundDue = Math.max(0, resolvedAmountPaid - netTotal);
-  const status =
-    resolvedAmountPaid <= 0
-      ? "UNPAID"
-      : resolvedAmountPaid > netTotal
-        ? "OVERPAID"
-        : resolvedAmountPaid >= netTotal
-          ? "PAID"
-          : "PARTIAL";
+  const { registration, receipt, amountPaid, discountAmount, paymentMethod, paymentReference } = opts;
+  const totals = receiptTotals(receipt, discountAmount, amountPaid);
+  const netTotal = totals.net;
+  const resolvedAmountPaid = totals.paid;
+  const balance = totals.balance;
+  const refundDue = totals.credit;
+  const statusLabel = totals.status.toUpperCase();
+  const status = totals.status === "paid in advance" ? "PAID" : totals.status === "no charge" ? "UNPAID" : statusLabel;
   const receiptNo = `RCPT-${(registration.registration_number || "").replace(/\W+/g, "")}-${Date.now().toString(36).toUpperCase().slice(-5)}`;
   const issuedAt = new Date().toLocaleString();
   const method = (paymentMethod || registration.payment_method || "").replace("_", " ");
   const ref = paymentReference || registration.payment_reference || "";
 
-  const childrenRows = (registration.children || [])
+  const childrenRows = receipt.children
     .map((c) => {
-      const dates = (c.selectedDates || []).map((d) => formatShortDate(d)).join(", ");
-      const sessions = Array.isArray(c.selectedSessions)
-        ? (c.selectedSessions as string[]).join(", ")
-        : Object.entries((c.selectedSessions || {}) as Record<string, string>)
-            .map(([d, s]) => `${formatShortDate(d)}:${s}`)
-            .join(", ");
-      return `<tr>
-        <td>${escapeHtml(c.childName)}</td>
-        <td>${escapeHtml(c.ageRange || "")}</td>
-        <td>${escapeHtml(dates)}</td>
-        <td>${escapeHtml(sessions)}</td>
-        <td class="num">${Number(c.price || 0).toFixed(2)}</td>
-      </tr>`;
+      if (c.days.length === 0) {
+        return `<tr><td>${escapeHtml(c.childName)}</td><td>${escapeHtml(c.ageRange)}</td><td colspan="3">No days booked</td><td class="num">0.00</td></tr>`;
+      }
+      return c.days
+        .map(
+          (d, i) => `<tr${d.status === "attended" ? "" : ' class="muted"'}>
+        <td>${i === 0 ? escapeHtml(c.childName) : ""}</td>
+        <td>${i === 0 ? escapeHtml(c.ageRange) : ""}</td>
+        <td>${escapeHtml(formatShortDate(d.date))}</td>
+        <td>${escapeHtml(d.session)}</td>
+        <td>${escapeHtml(receiptStatusLabel(d))}</td>
+        <td class="num">${d.amount.toFixed(2)}</td>
+      </tr>`,
+        )
+        .join("");
     })
     .join("");
 
@@ -65,8 +63,9 @@ export function printCampReceipt(opts: ReceiptOptions) {
   table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e5e5; }
   th { background:#f4f7f4; color:#2f5d3a; font-weight:600; }
+  tr.muted td { color:#888; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .totals { margin-top: 12px; margin-left: auto; width: 280px; font-size: 13px; }
+  .totals { margin-top: 12px; margin-left: auto; width: 320px; font-size: 13px; }
   .totals div { display:flex; justify-content:space-between; padding: 4px 0; }
   .totals .grand { border-top: 2px solid #2f5d3a; padding-top: 6px; margin-top: 4px; font-weight:700; font-size:15px; color:#2f5d3a; }
   .badge { display:inline-block; padding:3px 10px; border-radius: 999px; font-size:11px; font-weight:700; letter-spacing:0.5px; }
@@ -90,7 +89,7 @@ export function printCampReceipt(opts: ReceiptOptions) {
       <strong>RECEIPT</strong>
       <div>#${escapeHtml(receiptNo)}</div>
       <div>Issued: ${escapeHtml(issuedAt)}</div>
-      <div>Status: <span class="badge ${status}">${status}</span></div>
+      <div>Status: <span class="badge ${status}">${statusLabel}</span></div>
     </div>
   </div>
 
@@ -106,21 +105,22 @@ export function printCampReceipt(opts: ReceiptOptions) {
 
   <h2>Children & Sessions</h2>
   <table>
-    <thead><tr><th>Child</th><th>Age</th><th>Dates</th><th>Sessions</th><th class="num">Amount (KES)</th></tr></thead>
-    <tbody>${childrenRows || '<tr><td colspan="5">No children listed</td></tr>'}</tbody>
+    <thead><tr><th>Child</th><th>Age</th><th>Date</th><th>Session</th><th>Attendance</th><th class="num">Amount (KES)</th></tr></thead>
+    <tbody>${childrenRows || '<tr><td colspan="6">No children listed</td></tr>'}</tbody>
   </table>
 
   <div class="totals">
-    <div><span>Gross Total</span><span>KES ${totalAmount.toFixed(2)}</span></div>
-    ${discountAmount > 0 ? `<div><span>Discount</span><span>− KES ${discountAmount.toFixed(2)}</span></div>` : ""}
-    <div><span>Net Total</span><span>KES ${netTotal.toFixed(2)}</span></div>
+    <div><span>Booked Total</span><span>KES ${receipt.bookedTotal.toFixed(2)}</span></div>
+    <div><span>Charged (attended days)</span><span>KES ${receipt.charged.toFixed(2)}</span></div>
+    ${discountAmount > 0 ? `<div><span>Discount</span><span>− KES ${discountAmount.toFixed(2)}</span></div><div><span>Net Total</span><span>KES ${netTotal.toFixed(2)}</span></div>` : ""}
     <div><span>Amount Paid</span><span>KES ${resolvedAmountPaid.toFixed(2)}</span></div>
     ${
       refundDue > 0
-        ? `<div class="grand" style="color:#8a4500;border-top-color:#8a4500;"><span>Refund Due</span><span>KES ${refundDue.toFixed(2)}</span></div>`
+        ? `<div class="grand" style="color:#8a4500;border-top-color:#8a4500;"><span>${receipt.hasUpcoming ? "Credit for upcoming days" : "Credit / Refund Due"}</span><span>KES ${refundDue.toFixed(2)}</span></div>`
         : `<div class="grand"><span>${balance > 0 ? "Balance Due" : "Settled"}</span><span>KES ${balance.toFixed(2)}</span></div>`
     }
   </div>
+  <p style="font-size:11px;color:#666;margin-top:10px;">Only attended days are charged. Booked days without a check-in are listed for reference at KES 0.00.</p>
 
   <div class="sign">
     <div>Received By</div>

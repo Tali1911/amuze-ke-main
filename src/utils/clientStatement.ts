@@ -213,7 +213,7 @@ const localDateKey = (value: string) => {
   return Number.isNaN(date.getTime()) ? '' : format(date, 'yyyy-MM-dd');
 };
 
-const visitRate = (registration: StatementRegistration, visit: StatementAttendance) => {
+export const visitRate = (registration: StatementRegistration, visit: StatementAttendance) => {
   let parsed: unknown = registration.children;
   try { if (typeof parsed === 'string') parsed = JSON.parse(parsed); } catch { parsed = []; }
   const list = Array.isArray(parsed) ? parsed as Array<Record<string, unknown>> : [];

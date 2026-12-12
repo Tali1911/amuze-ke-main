@@ -20,6 +20,10 @@ import { Save, User, Split, Plus, Calendar, DollarSign, FileText, ShieldCheck, S
 import { formatShortDate } from '@/utils/dateMapper';
 import { printCampReceipt } from '@/utils/printReceipt';
 import { resolveCampAmountPaid } from '@/utils/campPayment';
+import { buildCampReceipt, receiptTotals } from '@/utils/campReceipt';
+import { attendanceService } from '@/services/attendanceService';
+import { kenyaToday } from '@/utils/coachAttendance';
+import { CampAttendance } from '@/types/campRegistration';
 import { ParentDetailsEditor } from './ParentDetailsEditor';
 import { SplitChildDialog } from './SplitChildDialog';
 import { useHomeschoolingPageConfig } from '@/hooks/useHomeschoolingPageConfig';
@@ -60,6 +64,8 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
   const [adminNote, setAdminNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [loadingPayment, setLoadingPayment] = useState(false);
+  // null = attendance could not be loaded, so attended-day figures are withheld rather than guessed.
+  const [attendance, setAttendance] = useState<CampAttendance[] | null>(null);
 
   // Editable copies of children + discount
   const [editedChildren, setEditedChildren] = useState(registration.children);
@@ -137,6 +143,11 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
       const disc = Number((registration as any).discount_amount) || 0;
       const net = Math.max(0, gross - disc);
       try {
+        setAttendance(await attendanceService.getAttendanceByRegistration(registration.id!));
+      } catch {
+        setAttendance(null);
+      }
+      try {
         const amount = await campRegistrationService.getAmountPaidForRegistration(registration.id!);
         setAmountPaid(resolveCampAmountPaid(registration, amount, net));
       } catch {
@@ -151,6 +162,21 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
   const derivedStatus = useMemo(() => derivePaymentStatus(amountPaid, netTotal), [amountPaid, netTotal]);
   const balanceDue = Math.max(0, netTotal - amountPaid);
   const refundDue = Math.max(0, amountPaid - netTotal);
+
+  // Read-only view and receipt: only attended days are charged (same rule as the Client Statement).
+  const receipt = useMemo(
+    () => (attendance ? buildCampReceipt(registration, attendance, kenyaToday()) : null),
+    [attendance, registration]
+  );
+  const savedDiscount = Number((registration as any).discount_amount) || 0;
+  const attended = receipt ? receiptTotals(receipt, savedDiscount, amountPaid) : null;
+  const viewBalance = attended ? attended.balance : balanceDue;
+  const viewRefund = attended ? attended.credit : refundDue;
+  const viewStatus = attended ? attended.status : derivedStatus;
+  const viewBadgeVariant =
+    viewStatus === 'paid' || viewStatus === 'paid in advance' ? 'default'
+    : viewStatus === 'unpaid' ? 'destructive'
+    : 'secondary';
 
   const statusBadgeVariant =
     derivedStatus === 'paid' ? 'default'
@@ -438,16 +464,16 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                 variant="secondary"
                 size="sm"
                 onClick={() =>
-                  printCampReceipt({
+                  receipt && printCampReceipt({
                     registration,
+                    receipt,
                     amountPaid,
-                    totalAmount,
-                    discountAmount: Number((registration as any).discount_amount) || 0,
+                    discountAmount: savedDiscount,
                     paymentMethod: registration.payment_method,
                     paymentReference: registration.payment_reference || undefined,
                   })
                 }
-                disabled={loadingPayment}
+                disabled={loadingPayment || !receipt}
               >
                 <Printer className="h-4 w-4 mr-2" />
                 Print Receipt
@@ -585,9 +611,20 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
             ) : (
               <div className="space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Gross Total:</span>
-                  <span className="font-bold text-lg">KES {totalAmount.toFixed(2)}</span>
+                  <span className="text-muted-foreground">Booked Total:</span>
+                  <span className={receipt ? 'font-semibold' : 'font-bold text-lg'}>KES {totalAmount.toFixed(2)}</span>
                 </div>
+                {receipt && !loadingPayment && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Charged (attended days):</span>
+                    <span className="font-bold text-lg">KES {receipt.charged.toFixed(2)}</span>
+                  </div>
+                )}
+                {!receipt && !loadingPayment && (
+                  <p className="text-sm text-destructive">
+                    Attendance could not be loaded, so attended-day charges and the receipt are unavailable. Close and reopen to retry.
+                  </p>
+                )}
                 {Number((registration as any).discount_amount) > 0 && (
                   <>
                     <div className="flex justify-between">
@@ -598,7 +635,7 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Net Total:</span>
-                      <span className="font-bold">KES {netTotal.toFixed(2)}</span>
+                      <span className="font-bold">KES {(attended ? attended.net : netTotal).toFixed(2)}</span>
                     </div>
                   </>
                 )}
@@ -608,24 +645,24 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
                     {loadingPayment ? '...' : `KES ${amountPaid.toFixed(2)}`}
                   </span>
                 </div>
-                {balanceDue > 0 && !loadingPayment && (
+                {viewBalance > 0 && !loadingPayment && (
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Balance Due:</span>
-                    <span className="font-semibold text-destructive">KES {balanceDue.toFixed(2)}</span>
+                    <span className="font-semibold text-destructive">KES {viewBalance.toFixed(2)}</span>
                   </div>
                 )}
-                {refundDue > 0 && !loadingPayment && (
+                {viewRefund > 0 && !loadingPayment && (
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Refund Due to Client:</span>
+                    <span className="text-muted-foreground">{receipt?.hasUpcoming ? 'Credit for Upcoming Days:' : 'Credit / Refund Due to Client:'}</span>
                     <span className="font-semibold text-amber-700 dark:text-amber-400">
-                      KES {refundDue.toFixed(2)}
+                      KES {viewRefund.toFixed(2)}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Status:</span>
-                  <Badge variant={statusBadgeVariant}>
-                    {(loadingPayment ? registration.payment_status : derivedStatus).toUpperCase()}
+                  <Badge variant={viewBadgeVariant}>
+                    {(loadingPayment ? registration.payment_status : viewStatus).toUpperCase()}
                   </Badge>
                 </div>
                 <div className="flex justify-between">

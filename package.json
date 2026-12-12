@@ -30,7 +30,8 @@
     "test:cms-seed": "bun test scripts/tests/cms-seed.test.ts",
     "test:program-dates": "bun test scripts/tests/program-dates.test.ts",
     "check:sitemap": "bunx tsx scripts/check-sitemap.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:camp-receipt": "bun test scripts/tests/camp-receipt.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

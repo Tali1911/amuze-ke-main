@@ -89,3 +89,9 @@
 - [ ] Activate and verify real Admin Coach Attendance — apply supabase/legacy-sql/20261213_coach_attendance.sql on the existing hosted database; real staff-session verification is unavailable in this sandbox.
 - [x] Align Birthday Parties with the December 2026 rate card: new rates, all extras on request, forest entry at Karura and Ngong, gate-fee note instead of quoting adults — 26 price tests and desktop/mobile form checks pass.
 - [ ] Activate the new party rates live — run supabase/legacy-sql/20261215_parties_rate_card.sql once and redeploy parties-payment and send-confirmation-email; an online payment was not tested.
+- [x] Add simple full-payment and selected-attended-day receipts without changing client account figures.
+- [x] Verify receipt allocation safeguards, desktop/mobile selection and printed output — 14 tests and real Registration Details with isolated booking/payment responses pass; no customer data changed.
+- [ ] Verify receipt choices on the real client's staff booking — requires an external app staff session; isolated checks do not confirm live records.
+- [x] Simplify Kenyan Experiences to CMS-configured age-band counters and Parties to one birthday child with Age Turning, preserving old records.
+- [x] Add validated CMS age cut-offs and matching party payment verification; 36 tests, type checking, isolated CMS save/reopen/public refresh, complete enquiries, invoices and desktop/mobile checks pass without runtime errors.
+- [ ] Activate Age Turning for paid party bookings and confirm real staff CMS editing — deploy parties-payment and send-confirmation-email; a real staff session and online payment remain unavailable in the sandbox.

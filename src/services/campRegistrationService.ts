@@ -428,20 +428,31 @@ export const campRegistrationService = {
   /**
    * Get total amount paid for a registration from the payments table.
    */
-  async getAmountPaidForRegistration(registrationId: string): Promise<number> {
-    const { data, error } = await (supabase as any)
-      .from('payments')
-      .select('amount, status, source')
-      .eq('registration_id', registrationId);
+  async getAmountPaidForRegistration(registrationId: string, options?: { requireComplete?: boolean }): Promise<number> {
+    let total = 0;
+    let offset = 0;
+    const pageSize = 500;
+    do {
+      let query = (supabase as any)
+        .from('payments')
+        .select('amount, status, source')
+        .eq('registration_id', registrationId);
+      if (options?.requireComplete) query = query.order('id').range(offset, offset + pageSize - 1);
+      const { data, error } = await query;
 
-    if (error) {
-      console.error('Error fetching payments for registration:', error);
-      return 0;
-    }
+      if (error) {
+        console.error('Error fetching payments for registration:', error);
+        if (options?.requireComplete) throw error;
+        return 0;
+      }
 
-    return (data || [])
-      .filter(isCompletedPayment)
-      .reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+      total += (data || [])
+        .filter(isCompletedPayment)
+        .reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+      if (!options?.requireComplete || (data || []).length < pageSize) break;
+      offset += pageSize;
+    } while (true);
+    return total;
   },
 
   /**

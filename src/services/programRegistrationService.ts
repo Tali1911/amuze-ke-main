@@ -354,10 +354,11 @@ export const partiesService = {
     const extras: string[] = Array.isArray(data.extras) ? data.extras : [];
     const childrenCount = Number(data.childrenCount) || 0;
     const adultsBilled = Math.max(0, Number(data.adultsBilled) || 0);
-    // Dates of birth are saved as calendar days so a Kenya-midnight pick never shifts to the day before.
-    const children = (data.children || []).map((child: any) => ({
+    // New bookings store Age Turning; the band snapshot keeps staff views and exports stable if CMS cut-offs change later.
+    const children = (data.children || []).map((child: any, index: number) => ({
       childName: child.childName,
-      dateOfBirth: toEventDateValue(child.dateOfBirth),
+      ageTurning: child.ageTurning,
+      ...(index === 0 ? { ageBand: data.ageBand || null, ageBandLabel: data.ageBandLabel || '' } : {}),
       specialNeeds: child.specialNeeds || '',
     }));
     const shared = {

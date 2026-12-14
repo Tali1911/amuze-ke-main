@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { cmsService } from '@/services/cmsService';
+import { DEFAULT_EXPERIENCE_AGE_BANDS, ExperienceAgeBand, normalizeExperienceAgeBands } from '@/utils/experienceParticipants';
 
 export interface KenyanExperience {
   id: string;
@@ -11,6 +12,12 @@ export interface KenyanExperience {
   image?: string;
 }
 
+export interface KenyanFormField {
+  label: string;
+  placeholder?: string;
+  helpText?: string;
+}
+
 export interface KenyanExperiencesPageConfig {
   title: string;
   subtitle: string;
@@ -20,7 +27,8 @@ export interface KenyanExperiencesPageConfig {
   videoThumbnail?: string;
   experiences: KenyanExperience[];
   formConfig: {
-    fields: Record<string, { label: string; placeholder?: string; helpText?: string }>;
+    fields: Record<string, KenyanFormField>;
+    ageBands: ExperienceAgeBand[];
     buttons: Record<string, string>;
     messages: Record<string, string>;
   };
@@ -63,7 +71,7 @@ const defaultExperiences: KenyanExperience[] = [
   }
 ];
 
-const defaultConfig: KenyanExperiencesPageConfig = {
+export const defaultKenyanExperiencesConfig: KenyanExperiencesPageConfig = {
   title: 'Kenyan Experiences',
   subtitle: 'Discover the Magic of Kenya',
   description: 'Multi-day adventures that showcase the best of Kenya\'s wildlife, culture, and natural wonders. Perfect for families, school groups, and corporate teams.',
@@ -73,13 +81,17 @@ const defaultConfig: KenyanExperiencesPageConfig = {
   formConfig: {
     fields: {
       leaderName: { label: 'Group Leader Name', placeholder: 'Name of trip organizer' },
-      groupSize: { label: 'Group Size', placeholder: 'Number of participants' },
+      participants: { label: 'Participants', helpText: 'Enter how many attendees are in each age band.' },
+      youngerParticipants: { label: 'Participants', placeholder: '0' },
+      olderParticipants: { label: 'Participants', placeholder: '0' },
+      totalParticipants: { label: 'Total participants' },
       experience: { label: 'Experience Type', placeholder: 'Select an experience' },
       preferredDates: { label: 'Preferred Dates', placeholder: 'When would you like to travel?' },
       specialRequirements: { label: 'Special Requirements', placeholder: 'Any dietary, medical, or accessibility needs' },
       email: { label: 'Email Address', placeholder: 'Your email' },
       phone: { label: 'Phone Number', placeholder: 'Contact number' }
     },
+    ageBands: DEFAULT_EXPERIENCE_AGE_BANDS,
     buttons: {
       submit: 'Request Quote',
       back: 'Back to Programs'
@@ -94,6 +106,35 @@ const defaultConfig: KenyanExperiencesPageConfig = {
   metaDescription: 'Multi-day safaris, cultural immersions, and nature explorations across Kenya. Family-friendly adventures for all ages.'
 };
 
+/** Deep-merge form settings so new attendee controls also appear in older saved CMS rows. */
+export const mergeKenyanExperiencesConfig = (saved: unknown): KenyanExperiencesPageConfig => {
+  const source = (saved && typeof saved === 'object' ? saved : {}) as Partial<KenyanExperiencesPageConfig>;
+  const base = defaultKenyanExperiencesConfig;
+  const savedForm = source.formConfig;
+  const savedFields = savedForm?.fields || {};
+  const fields = Object.fromEntries(
+    Object.entries(base.formConfig.fields).map(([key, field]) => [key, { ...field, ...(savedFields[key] || {}) }]),
+  );
+  Object.entries(savedFields).forEach(([key, field]) => {
+    if (!fields[key] && field) fields[key] = field;
+  });
+  return {
+    ...base,
+    ...source,
+    experiences: Array.isArray(source.experiences) && source.experiences.length ? source.experiences : base.experiences,
+    formConfig: {
+      ...base.formConfig,
+      ...(savedForm || {}),
+      fields,
+      ageBands: normalizeExperienceAgeBands(savedForm?.ageBands),
+      buttons: { ...base.formConfig.buttons, ...(savedForm?.buttons || {}) },
+      messages: { ...base.formConfig.messages, ...(savedForm?.messages || {}) },
+    },
+    metaTitle: source.metaTitle || base.metaTitle,
+    metaDescription: source.metaDescription || base.metaDescription,
+  };
+};
+
 export const useKenyanExperiencesPageConfig = () => {
   const [config, setConfig] = useState<KenyanExperiencesPageConfig | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -103,30 +144,25 @@ export const useKenyanExperiencesPageConfig = () => {
     try {
       setIsLoading(true);
       setError(null);
-      
-      // Try to load from experience_page first (new unified config)
       let content = await cmsService.getContentBySlug('kenyan-experiences-page', 'experience_page');
-      
       if (content?.metadata?.pageConfig) {
-        setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
+        setConfig(mergeKenyanExperiencesConfig(content.metadata.pageConfig));
       } else {
-        // Fallback to older config if exists
         content = await cmsService.getExperiencePageConfig('kenyan-experiences');
         if (content?.metadata) {
-          setConfig({ 
-            ...defaultConfig, 
+          setConfig(mergeKenyanExperiencesConfig({
             featuredMediaUrl: content.metadata.mediaUrl || '',
             mediaType: content.metadata.mediaType || 'photo',
             videoThumbnail: content.metadata.videoThumbnail
-          });
+          }));
         } else {
-          setConfig(defaultConfig);
+          setConfig(defaultKenyanExperiencesConfig);
         }
       }
     } catch (err) {
       console.error('Error loading kenyan experiences config:', err);
       setError('Failed to load configuration');
-      setConfig(defaultConfig);
+      setConfig(defaultKenyanExperiencesConfig);
     } finally {
       setIsLoading(false);
     }
@@ -134,10 +170,8 @@ export const useKenyanExperiencesPageConfig = () => {
 
   useEffect(() => {
     loadConfig();
-    
     const handleCmsUpdate = () => loadConfig();
     window.addEventListener('cms-content-updated', handleCmsUpdate);
-    
     return () => window.removeEventListener('cms-content-updated', handleCmsUpdate);
   }, [loadConfig]);
 

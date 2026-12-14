@@ -4,7 +4,7 @@ import { useClientAuth } from "@/hooks/useClientAuth";
 import SignUpBenefitsDialog from "@/components/SignUpBenefitsDialog";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import AutoFilledBadge from "@/components/ui/AutoFilledBadge";
-import { useForm, Controller, useFieldArray } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Card } from "@/components/ui/card";
@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { PartyPopper, ArrowLeft, Plus, Trash2, TreePine, Home, Moon, CheckCircle, Download } from "lucide-react";
+import { PartyPopper, ArrowLeft, TreePine, Home, Moon, CheckCircle, Download } from "lucide-react";
 import { Link } from "react-router-dom";
 import birthdayImage from "@/assets/birthday.jpg";
 import campingImage from "@/assets/camping.jpg";
@@ -32,7 +32,7 @@ import PartiesInformation from "./PartiesInformation";
 import SEOHead from "@/components/SEOHead";
 import { partiesLockService } from "@/services/partiesLockService";
 import { parseLocalDate } from "@/utils/dateUtils";
-import { partyAgeBand, partyPackagesFor, partyPackageLabel, partyVenue, estimateParty, partyRuleErrors, partySlotsOverlap, partyUsd, dateKey, formatKes, generatePartyQuoteNumber, PartiesPricing, partyDocument } from "@/utils/parties";
+import { partyAgeBandFromTurningAge, partyAgeBandLabel, partyAgeRuleErrors, partyPackagesFor, partyPackageLabel, partyVenue, estimateParty, partyRuleErrors, partySlotsOverlap, partyUsd, dateKey, formatKes, generatePartyQuoteNumber, PartiesPricing, partyDocument } from "@/utils/parties";
 import RegistrationPageSkeleton from "@/components/skeletons/RegistrationPageSkeleton";
 import {
   CUSTOM_LOCATION_MAX,
@@ -44,7 +44,7 @@ import {
 
 const childSchema = z.object({
   childName: z.string().min(1, "Child name is required").max(100),
-  dateOfBirth: z.date({ required_error: "Date of birth is required" }),
+  ageTurning: z.string({ required_error: "Age turning is required" }).regex(/^([1-9]|1[0-7]|18\+)$/, "Choose the age the birthday child is turning"),
   specialNeeds: z.string().max(500).optional(),
 });
 
@@ -70,8 +70,8 @@ const buildPartySchema = (pricing: PartiesPricing) => z.object({
   const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
   const venueError = customLocationError(data.location, data.customLocation);
   if (venueError) issue("customLocation", venueError);
-  const band = partyAgeBand(dateKey(data.children[0].dateOfBirth), dateKey(data.eventDate));
-  if (!band) issue("children", "The birthday child's date of birth must be before the party date");
+  const band = partyAgeBandFromTurningAge(data.children[0].ageTurning, pricing.ageRules);
+  if (!band) issue("children", "Choose a valid age turning for the birthday child");
   if (dateKey(data.eventDate) < dateKey(new Date())) issue("eventDate", "Choose today or a future date");
   const rules = partyRuleErrors({ venue: data.location, package: data.packageType, childrenCount: data.childrenCount, adultsBilled: data.adultsBilled, ageBand: band, extras: data.extras, startTime: data.startTime, endTime: data.endTime }, pricing);
   Object.entries(rules).forEach(([key, message]) => issue(key === "package" ? "packageType" : key === "time" ? "endTime" : key, message));
@@ -117,26 +117,18 @@ const PartiesProgram = () => {
   } = useForm<PartiesFormData>({
     resolver: (values, context, options) => schema ? zodResolver(schema)(values, context, options) : { values: {}, errors: {} },
     defaultValues: {
-      children: [{ childName: "", dateOfBirth: undefined, specialNeeds: "" }],
+      children: [{ childName: "", ageTurning: "", specialNeeds: "" }],
       occasion: "birthday", childrenCount: "", adultsBilled: "", extras: [], eventTiming: "day",
       consent: undefined,
     },
   });
 
-  const {
-    fields: childrenFields,
-    append: appendChild,
-    remove: removeChild,
-  } = useFieldArray({
-    control,
-    name: "children",
-  });
-
   const eventDate = watch("eventDate");
-  const born = watch("children.0.dateOfBirth");
+  const ageTurning = watch("children.0.ageTurning");
   const selectedPackage = watch("packageType");
   const selectedExtras = watch("extras") || [];
-  const ageBand = born && eventDate ? partyAgeBand(dateKey(born), dateKey(eventDate)) : null;
+  const ageBand = partyAgeBandFromTurningAge(ageTurning, pricing?.ageRules);
+  const invalidAgeRules = pricing ? partyAgeRuleErrors(pricing.ageRules) : [];
   const packageOptions = pricing ? partyPackagesFor(pricing, ageBand) : [];
   const estimate = pricing ? estimateParty({ venue: watch("location"), package: selectedPackage, childrenCount: watch("childrenCount"), adultsBilled: watch("adultsBilled"), extras: selectedExtras, ageBand }, pricing) : null;
   const { data: takenSlots = [], refetch: refetchSlots } = useQuery({
@@ -149,7 +141,7 @@ const PartiesProgram = () => {
   useEffect(() => {
     if (selectedPackage && ageBand && pricing && !partyPackagesFor(pricing, ageBand).some((p) => p.key === selectedPackage)) {
       setValue("packageType", undefined as unknown as PartiesFormData["packageType"]);
-      toast.info("The age band changed. Please choose a suitable package.");
+      toast.info("The age turning changed. Please choose a suitable package.");
     }
   }, [ageBand, pricing, selectedPackage, setValue]);
   useEffect(() => {
@@ -198,7 +190,7 @@ const PartiesProgram = () => {
   }, [clientProfile, isSignedIn, setValue]);
 
   const onSubmit = async (data: PartiesFormData) => {
-    if (!pricing) return;
+    if (!pricing || invalidAgeRules.length) return;
     const securityCheck = await performSecurityChecks(data, "parties");
     if (!securityCheck.allowed) return void toast.error(securityCheck.message || "Submission blocked. Please try again later.");
     const unavailable = () => { setError("endTime", { message: "This time is no longer available. Choose another time or date." }); refetchSlots(); };
@@ -210,11 +202,12 @@ const PartiesProgram = () => {
       const qrCode = JSON.stringify({ type: "party_booking", id, quote: quoteNumber });
       const venue = locationDisplay({ location: data.location, custom_location: normalizeCustomLocation(data.location, data.customLocation) }, "parties");
       const venueLabel = venue.isClientVenue ? venue.label : partyVenue(pricing, data.location)?.label || venue.label;
-      const band = partyAgeBand(dateKey(data.children[0].dateOfBirth), dateKey(data.eventDate));
+      const band = partyAgeBandFromTurningAge(data.children[0].ageTurning, pricing.ageRules);
+      if (!band) throw new Error("Choose a valid age turning before submitting.");
       const quote = estimateParty({ venue: data.location, package: data.packageType, childrenCount: data.childrenCount, adultsBilled: data.adultsBilled, extras: data.extras, ageBand: band }, pricing);
       const { partiesService, PARTY_SLOT_UNAVAILABLE } = await import("@/services/programRegistrationService");
       let saved: Awaited<ReturnType<typeof partiesService.create>>;
-      try { saved = await partiesService.create({ ...data, id, venueLabel, quoteNumber, qrCode, estimatedTotal: quote.calculatedTotal }); }
+      try { saved = await partiesService.create({ ...data, id, venueLabel, quoteNumber, qrCode, estimatedTotal: quote.calculatedTotal, ageBand: band, ageBandLabel: partyAgeBandLabel(band, pricing.ageRules) }); }
       catch (e) { if ((e as { code?: string })?.code === PARTY_SLOT_UNAVAILABLE) return unavailable(); throw e; }
       const row = { ...saved, created_at: new Date().toISOString() };
       const { supabase } = await import("@/integrations/supabase/client");
@@ -376,72 +369,50 @@ const PartiesProgram = () => {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <Label className="text-base font-medium">{formText.childrenInformation} *</Label>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => appendChild({ childName: "", dateOfBirth: undefined, specialNeeds: "" })}
-                  >
-                    <Plus className="w-4 h-4 mr-1" />
-                    {cmsConfig.formConfig.buttons.addChild || "Add Child"}
-                  </Button>
+                <Label className="text-base font-medium">{formText.childrenInformation} *</Label>
+                <div className="border rounded-lg p-4 space-y-3 mt-2">
+                  <h4 className="font-medium text-sm">{formText.birthdayChildHeading}</h4>
+                  <div>
+                    <Label htmlFor="birthday-child-name" className="text-sm">{formText.childName}</Label>
+                    <Input
+                      id="birthday-child-name"
+                      {...register("children.0.childName")}
+                      className="mt-1"
+                      placeholder={formText.enterChildSFullNamePlaceholder}
+                    />
+                    {errors.children?.[0]?.childName && <p className="text-destructive text-sm mt-1">{errors.children[0]?.childName?.message}</p>}
+                  </div>
+                  <div>
+                    <Label htmlFor="age-turning" className="text-sm">{formText.ageTurning} *</Label>
+                    <Controller
+                      name="children.0.ageTurning"
+                      control={control}
+                      render={({ field }) => (
+                        <Select value={field.value || ""} onValueChange={(value) => field.onChange(value)}>
+                          <SelectTrigger id="age-turning" className="mt-1" aria-label={formText.ageTurning}>
+                            <SelectValue placeholder={formText.selectAgeTurningPlaceholder} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {[...Array(17)].map((_, index) => <SelectItem key={index + 1} value={String(index + 1)}>{index + 1}</SelectItem>)}
+                            <SelectItem value="18+">18+</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                    <p className="text-sm text-muted-foreground mt-1">{formText.ageTurningHelp}</p>
+                    {errors.children?.[0]?.ageTurning && <p className="text-destructive text-sm mt-1">{errors.children[0]?.ageTurning?.message}</p>}
+                  </div>
+                  <div>
+                    <Label htmlFor="birthday-child-notes" className="text-sm">{formText.medicalOrAllergyNotesOptional}</Label>
+                    <Input
+                      id="birthday-child-notes"
+                      {...register("children.0.specialNeeds")}
+                      className="mt-1"
+                      placeholder={formText.allergiesMedicalConditionsEtcPlaceholder}
+                    />
+                  </div>
                 </div>
-
-                <div className="space-y-4">
-                  {childrenFields.map((field, index) => (
-                    <div key={field.id} className="border rounded-lg p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-medium text-sm">{index === 0 ? formText.birthdayChildHeading : `${formText.childHeading} ${index + 1}`}</h4>
-                        {childrenFields.length > 1 && (
-                          <Button type="button" variant="destructive" size="sm" onClick={() => removeChild(index)}>
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        )}
-                      </div>
-
-                      <div>
-                        <Label className="text-sm">{formText.childName}</Label>
-                        <Input
-                          {...register(`children.${index}.childName`)}
-                          className="mt-1"
-                          placeholder={formText.enterChildSFullNamePlaceholder}
-                        />
-                        {errors.children?.[index]?.childName && (
-                          <p className="text-destructive text-sm mt-1">{errors.children[index]?.childName?.message}</p>
-                        )}
-                      </div>
-
-                      <Controller
-                        name={`children.${index}.dateOfBirth`}
-                        control={control}
-                        render={({ field }) => (
-                          <DatePickerField
-                            label={formText.dateOfBirthLabel}
-                            placeholder={formText.selectDateOfBirthPlaceholder}
-                            value={field.value}
-                            onChange={field.onChange}
-                            error={errors.children?.[index]?.dateOfBirth?.message}
-                            required
-                          />
-                        )}
-                      />
-
-                      <div>
-                        <Label className="text-sm">{formText.medicalOrAllergyNotesOptional}</Label>
-                        <Input
-                          {...register(`children.${index}.specialNeeds`)}
-                          className="mt-1"
-                          placeholder={formText.allergiesMedicalConditionsEtcPlaceholder}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {errors.children && typeof errors.children.message === "string" && (
-                  <p className="text-destructive text-sm mt-1">{errors.children.message}</p>
-                )}
+                {errors.children && typeof errors.children.message === "string" && <p className="text-destructive text-sm mt-1">{errors.children.message}</p>}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -454,7 +425,7 @@ const PartiesProgram = () => {
                   <SelectTrigger aria-label={formText.packageLabel} className="mt-2"><SelectValue placeholder={formText.selectPackagePlaceholder} /></SelectTrigger>
                   <SelectContent>{packageOptions.map((p) => <SelectItem key={p.key} value={p.key}>{partyPackageLabel(p, ageBand)}</SelectItem>)}</SelectContent>
                 </Select>
-                <p className="text-sm text-muted-foreground mt-1">{ageBand === "toddler" ? "2 and under" : ageBand === "teen" ? "16+ years" : ageBand === "child" ? "3–15 years" : "Birthday child's age on the party date"}</p>
+                <p className="text-sm text-muted-foreground mt-1">{ageBand && pricing ? partyAgeBandLabel(ageBand, pricing.ageRules) : formText.ageTurningHelp}</p>
                 {errors.packageType && <p className="text-sm text-destructive">{errors.packageType.message}</p>}
               </div>
 
@@ -619,8 +590,9 @@ const PartiesProgram = () => {
               </div>
 
               <div className="space-y-3">
-                {estimate?.payable && <Button type="submit" className="w-full" disabled={isSubmitting || timeConflict} onClick={() => { submitActionRef.current = "pay"; }}>{cmsConfig.formConfig.buttons.payInFull || "Pay in full"}</Button>}
-                <Button type="submit" variant="outline" className="w-full" disabled={isSubmitting || timeConflict} onClick={() => { submitActionRef.current = "book"; }}>{isSubmitting ? "Submitting..." : cmsConfig.formConfig.buttons.submit || "Book only"}</Button>
+                {invalidAgeRules.length > 0 && <p role="alert" className="text-sm text-destructive">Online booking is unavailable until the saved age settings are corrected.</p>}
+                {estimate?.payable && <Button type="submit" className="w-full" disabled={isSubmitting || timeConflict || invalidAgeRules.length > 0} onClick={() => { submitActionRef.current = "pay"; }}>{cmsConfig.formConfig.buttons.payInFull || "Pay in full"}</Button>}
+                <Button type="submit" variant="outline" className="w-full" disabled={isSubmitting || timeConflict || invalidAgeRules.length > 0} onClick={() => { submitActionRef.current = "book"; }}>{isSubmitting ? "Submitting..." : cmsConfig.formConfig.buttons.submit || "Book only"}</Button>
                 <p className="text-xs text-muted-foreground">{estimate?.quoted.length ? "Book only: our team will quote the remaining items before payment." : "Pay in full to reserve your time. Book only sends a quotation without reserving the slot."}{estimate?.payable && estimate.entryAtGate ? ` ${pricing.gateFeeNote}` : ""}</p>
               </div>
             </form>

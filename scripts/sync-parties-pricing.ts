@@ -5,7 +5,7 @@ export const PARTY_START = "// BEGIN GENERATED PARTIES PRICING — run bun run s
 export const PARTY_END = "// END GENERATED PARTIES PRICING";
 const helperUrl = new URL("../src/utils/partiesPricing.ts", import.meta.url);
 const entryUrl = new URL("../supabase/functions/parties-payment/index.ts", import.meta.url);
-const USED = ["normalizePartiesPricing", "estimateParty", "partyRuleErrors", "partyShouldLock", "partyAgeBand"];
+const USED = ["normalizePartiesPricing", "estimateParty", "partyRuleErrors", "partyShouldLock", "partyAgeBand", "partyAgeBandFromTurningAge", "partyAgeRuleErrors"];
 
 /** The payment function is deployed as one file, so the shared pricing rules are inlined into it. */
 export function generatedPartiesBlock(): string {

@@ -44,8 +44,16 @@ export interface PartyVenueRate {
   forest: boolean;
 }
 
+export interface PartyAgeRules {
+  /** Oldest age eligible for the toddler-only package. */
+  toddlerMaxAge: number;
+  /** First age using teen package names and eligibility. */
+  teenMinAge: number;
+}
+
 export interface PartiesPricing {
   packages: PartyPackageRate[];
+  ageRules: PartyAgeRules;
   /** Largest group in the small and medium tiers; anything above is the large tier. */
   tierLimits: number[];
   extras: PartyExtraRate[];
@@ -63,6 +71,7 @@ export type PartyAgeBand = "toddler" | "child" | "teen";
 export const PARTY_HOME_VENUE = "other";
 
 export const DEFAULT_PARTIES_PRICING: PartiesPricing = {
+  ageRules: { toddlerMaxAge: 2, teenMinAge: 16 },
   packages: [
     { key: "little-explorers", label: "Little Explorers", teenLabel: "Little Explorers", description: "For children aged 2 and under", rates: [1200, 1200, 1200], toddlerOnly: true, parkEntryIncluded: true },
     { key: "pick-and-play", label: "Pick & Play", teenLabel: "Pick & Play", description: "Any 2 activities", rates: [1000, 1000, 1000], toddlerOnly: false, parkEntryIncluded: false },
@@ -105,6 +114,33 @@ const partyWhole = (value: unknown, fallback: number, min = 0): number => {
 
 const partyText = (value: unknown, fallback: string, max = 80): string =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, max) : fallback;
+
+const partyAgeValue = (value: unknown, fallback: number): number => {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+/** Invalid editor settings are rejected, never silently replaced with different eligibility rules. */
+export const partyAgeRuleErrors = (raw: unknown): string[] => {
+  const rules = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const toddler = Number(rules.toddlerMaxAge);
+  const teen = Number(rules.teenMinAge);
+  const errors: string[] = [];
+  if (!Number.isInteger(toddler) || toddler < 1) errors.push("The oldest Little Explorers age must be a whole number of at least 1.");
+  if (!Number.isInteger(teen) || teen > 18) errors.push("The first teen age must be a whole number no greater than 18.");
+  if (Number.isInteger(toddler) && Number.isInteger(teen) && teen - toddler < 2) {
+    errors.push("Leave at least one age between the Little Explorers and teen bands.");
+  }
+  return errors;
+};
+
+export const partyAgeBandLabel = (band: PartyAgeBand, rawRules?: unknown): string => {
+  const rules = (rawRules && typeof rawRules === "object" ? rawRules : DEFAULT_PARTIES_PRICING.ageRules) as PartyAgeRules;
+  if (band === "toddler") return `${rules.toddlerMaxAge} and under`;
+  if (band === "teen") return `${rules.teenMinAge} and over`;
+  return `${rules.toddlerMaxAge + 1} to ${rules.teenMinAge - 1} years`;
+};
 
 const partySavedList = (value: unknown): Array<Record<string, unknown>> =>
   Array.isArray(value) ? (value.filter((v) => v && typeof v === "object") as Array<Record<string, unknown>>) : [];
@@ -160,8 +196,13 @@ export const normalizePartiesPricing = (raw: unknown): PartiesPricing => {
   const small = partyWhole(savedLimits[0], base.tierLimits[0], 1);
   const medium = Math.max(small + 1, partyWhole(savedLimits[1], base.tierLimits[1], 1));
   const adultUnset = source.adultEntryRate === null || source.adultEntryRate === "" || source.adultEntryRate === undefined;
+  const savedAgeRules = (source.ageRules && typeof source.ageRules === "object" ? source.ageRules : {}) as Record<string, unknown>;
   return {
     packages,
+    ageRules: {
+      toddlerMaxAge: partyAgeValue(savedAgeRules.toddlerMaxAge, base.ageRules.toddlerMaxAge),
+      teenMinAge: partyAgeValue(savedAgeRules.teenMinAge, base.ageRules.teenMinAge),
+    },
     tierLimits: [small, medium],
     extras,
     venues,
@@ -180,8 +221,17 @@ export const partyPackage = (pricing: PartiesPricing, key: unknown): PartyPackag
 export const partyExtra = (pricing: PartiesPricing, key: unknown): PartyExtraRate | null =>
   pricing.extras.find((e) => e.key === key) || null;
 
-/** Age band of the birthday child on the party day, from YYYY-MM-DD values: 2 and under, 3 to 15, 16 and over. */
-export const partyAgeBand = (dateOfBirth: unknown, eventDate: unknown): PartyAgeBand | null => {
+export const partyAgeBandFromTurningAge = (turningAge: unknown, rawRules: unknown = DEFAULT_PARTIES_PRICING.ageRules): PartyAgeBand | null => {
+  if (partyAgeRuleErrors(rawRules).length) return null;
+  const rules = rawRules as PartyAgeRules;
+  const text = typeof turningAge === "string" ? turningAge.trim() : turningAge;
+  const age = text === "18+" ? 18 : typeof text === "number" || typeof text === "string" ? Number(text) : NaN;
+  if (!Number.isInteger(age) || age < 1) return null;
+  return age <= rules.toddlerMaxAge ? "toddler" : age >= rules.teenMinAge ? "teen" : "child";
+};
+
+/** Legacy bookings derive Age Turning from the birth date and party date, using the configured cut-offs. */
+export const partyAgeBand = (dateOfBirth: unknown, eventDate: unknown, rawRules: unknown = DEFAULT_PARTIES_PRICING.ageRules): PartyAgeBand | null => {
   const read = (value: unknown) => {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof value === "string" ? value : "");
     return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
@@ -192,7 +242,7 @@ export const partyAgeBand = (dateOfBirth: unknown, eventDate: unknown): PartyAge
   let age = on[0] - born[0];
   if (on[1] < born[1] || (on[1] === born[1] && on[2] < born[2])) age -= 1;
   if (age < 0) return null;
-  return age <= 2 ? "toddler" : age >= 16 ? "teen" : "child";
+  return partyAgeBandFromTurningAge(age, rawRules);
 };
 
 /** Little Explorers is only for 2 and under; every other package is for 3 and over. */
@@ -332,8 +382,8 @@ export const partyRuleErrors = (
   const band = input.ageBand ?? null;
   if (pkg && band !== null && pkg.toddlerOnly !== (band === "toddler")) {
     errors.package = pkg.toddlerOnly
-      ? `${pkg.label} is only for children aged 2 and under`
-      : `For a child aged 2 and under, choose ${pricing.packages.find((p) => p.toddlerOnly)?.label || "the toddler package"}`;
+      ? `${pkg.label} is only for children aged ${pricing.ageRules.toddlerMaxAge} and under`
+      : `For a child aged ${pricing.ageRules.toddlerMaxAge} and under, choose ${pricing.packages.find((p) => p.toddlerOnly)?.label || "the toddler package"}`;
   }
   const needsArchery = partyExtraKeys(pricing, input.extras).some((key) => partyExtra(pricing, key)!.needsArchery);
   if (venue && needsArchery && !venue.archeryAllowed) errors.extras = `Archery is not available at ${venue.label}`;

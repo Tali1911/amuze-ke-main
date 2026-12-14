@@ -31,3 +31,4 @@
 - Party slot locks are team_building_locked_dates rows (program 'parties', with times); a trigger rejects overlaps and days over the venue maximum.
 - Inventory writes use inventory_* RPCs (bulk: inventory_bulk_count; check-in: inventory_return per checkout). Figures use inventoryReport/inventoryStatDetails; never sum mixed units.
 - Booking receipts and the Registration Details payment panel use campReceipt (attendance rows priced by clientStatement.visitRate), so receipts and statements never disagree on what a day costs or bill an unattended day.
+- Printable camp receipts use paymentReceiptProjection for full or selected-day coverage; allocate discount/payment oldest-day-first before filtering, never write payments when printing, and require complete payment reads so a partial list cannot overstate covered services.

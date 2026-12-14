@@ -1,6 +1,7 @@
 import { ProgramFormTextEditor } from "./ProgramFormTextEditor";
 import React, { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +20,7 @@ import {
   defaultPartiesConfig,
   mergePartiesConfig,
 } from "@/hooks/usePartiesPageConfig";
-import { PartyExtraRate, PartyPackageRate, PartyVenueRate, normalizePartiesPricing } from "@/utils/partiesPricing";
+import { PartyExtraRate, PartyPackageRate, PartyVenueRate, normalizePartiesPricing, partyAgeBandLabel, partyAgeRuleErrors } from "@/utils/partiesPricing";
 
 interface PartiesPageEditorProps {
   isOpen: boolean;
@@ -63,6 +64,11 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
   }, [isOpen]);
 
   const handleSave = async () => {
+    const ageErrors = partyAgeRuleErrors(config.pricing.ageRules);
+    if (ageErrors.length) {
+      toast.error(ageErrors[0]);
+      return;
+    }
     setIsSaving(true);
     try {
       const lines = (list: string[]) => list.map((l) => l.trim()).filter(Boolean);
@@ -174,6 +180,37 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
                 onChange={(rows) => setContent("ageBands", rows)}
                 fixed
               />
+              <Card>
+                <CardHeader><CardTitle className="text-base">Age eligibility</CardTitle></CardHeader>
+                <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="party-toddler-max-age" className="text-xs">Oldest Little Explorers age</Label>
+                    <Input
+                      id="party-toddler-max-age"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={pricing.ageRules.toddlerMaxAge}
+                      onChange={(e) => setPricing({ ageRules: { ...pricing.ageRules, toddlerMaxAge: e.target.value } })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="party-teen-min-age" className="text-xs">First teen / Adventure age</Label>
+                    <Input
+                      id="party-teen-min-age"
+                      type="number"
+                      min={3}
+                      max={18}
+                      step={1}
+                      value={pricing.ageRules.teenMinAge}
+                      onChange={(e) => setPricing({ ageRules: { ...pricing.ageRules, teenMinAge: e.target.value } })}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    {partyAgeBandLabel("toddler", pricing.ageRules)}: Little Explorers only · {partyAgeBandLabel("child", pricing.ageRules)}: other packages · {partyAgeBandLabel("teen", pricing.ageRules)}: Adventure names
+                  </p>
+                </CardContent>
+              </Card>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs">Small group: up to this many children</Label>
@@ -192,7 +229,7 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
                       <Input value={pkg.label} onChange={(e) => setPackage(index, { label: e.target.value })} />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Name for ages 16+</Label>
+                      <Label className="text-xs">Name for ages {pricing.ageRules.teenMinAge}+</Label>
                       <Input value={pkg.teenLabel} onChange={(e) => setPackage(index, { teenLabel: e.target.value })} />
                     </div>
                     <div className="space-y-1 sm:col-span-2">
@@ -218,7 +255,7 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
                     <Checkbox checked={pkg.parkEntryIncluded} onCheckedChange={(v) => setPackage(index, { parkEntryIncluded: v === true })} />
                     Forest entry included (Karura and Ngong)
                   </label>
-                  {pkg.toddlerOnly && <p className="text-xs text-muted-foreground">Offered only when the birthday child is 2 or under.</p>}
+                  {pkg.toddlerOnly && <p className="text-xs text-muted-foreground">Offered only when the birthday child is {pricing.ageRules.toddlerMaxAge} or under.</p>}
                 </div>
               ))}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -357,7 +394,6 @@ export const PartiesPageEditor: React.FC<PartiesPageEditorProps> = ({ isOpen, on
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TextField label="Pay in full button" value={config.formConfig.buttons.payInFull || ""} onChange={(v) => setFormText("buttons", "payInFull", v)} />
                 <TextField label="Book only button" value={config.formConfig.buttons.submit || ""} onChange={(v) => setFormText("buttons", "submit", v)} />
-                <TextField label="Add child button" value={config.formConfig.buttons.addChild || ""} onChange={(v) => setFormText("buttons", "addChild", v)} />
                 <TextField label="Back link" value={config.formConfig.buttons.back || ""} onChange={(v) => setFormText("buttons", "back", v)} />
               </div>
               <TextField label="Message after Book only" value={config.formConfig.messages.successMessage || ""} onChange={(v) => setFormText("messages", "successMessage", v)} rows={2} />

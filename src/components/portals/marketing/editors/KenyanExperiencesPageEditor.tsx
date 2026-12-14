@@ -10,6 +10,8 @@ import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cmsService } from '@/services/cmsService';
 import MediaUploader from './MediaUploader';
+import { mergeKenyanExperiencesConfig } from '@/hooks/useKenyanExperiencesPageConfig';
+import { DEFAULT_EXPERIENCE_AGE_BANDS, ExperienceAgeBand, experienceAgeBandErrors, experienceAgeRange } from '@/utils/experienceParticipants';
 
 interface KenyanExperience {
   id: string;
@@ -30,6 +32,7 @@ interface KenyanExperiencesConfig {
   experiences: KenyanExperience[];
   formConfig: {
     fields: Record<string, { label: string; placeholder?: string; helpText?: string }>;
+    ageBands: ExperienceAgeBand[];
     buttons: Record<string, string>;
     messages: Record<string, string>;
   };
@@ -72,12 +75,16 @@ const defaultConfig: KenyanExperiencesConfig = {
   formConfig: {
     fields: {
       leaderName: { label: 'Group Leader Name', placeholder: 'Name of organizer' },
-      groupSize: { label: 'Group Size', placeholder: 'Number of participants' },
+      participants: { label: 'Participants', helpText: 'Enter how many attendees are in each age band.' },
+      youngerParticipants: { label: 'Participants', placeholder: '0' },
+      olderParticipants: { label: 'Participants', placeholder: '0' },
+      totalParticipants: { label: 'Total participants' },
       experience: { label: 'Experience Type', placeholder: 'Select an experience' },
       preferredDates: { label: 'Preferred Dates', placeholder: 'When would you like to travel?' },
       email: { label: 'Email Address', placeholder: 'Your email' },
       phone: { label: 'Phone Number', placeholder: 'Contact number' }
     },
+    ageBands: DEFAULT_EXPERIENCE_AGE_BANDS,
     buttons: { submit: 'Request Quote', back: 'Back to Programs' },
     messages: {
       successMessage: 'Thank you! We\'ll send you a customized quote within 48 hours.',
@@ -107,7 +114,7 @@ export const KenyanExperiencesPageEditor: React.FC<KenyanExperiencesPageEditorPr
     try {
       const content = await cmsService.getContentBySlug('kenyan-experiences-page', 'experience_page');
       if (content?.metadata?.pageConfig) {
-        setConfig({ ...defaultConfig, ...content.metadata.pageConfig });
+        setConfig(mergeKenyanExperiencesConfig(content.metadata.pageConfig));
       } else {
         // Try loading from older format
         const oldContent = await cmsService.getExperiencePageConfig('kenyan-experiences');
@@ -128,6 +135,11 @@ export const KenyanExperiencesPageEditor: React.FC<KenyanExperiencesPageEditorPr
   };
 
   const handleSave = async () => {
+    const ageErrors = experienceAgeBandErrors(config.formConfig.ageBands);
+    if (ageErrors.length) {
+      toast.error(ageErrors[0]);
+      return;
+    }
     setIsSaving(true);
     try {
       await cmsService.updateExperiencePageConfig('kenyan-experiences', {
@@ -136,6 +148,7 @@ export const KenyanExperiencesPageEditor: React.FC<KenyanExperiencesPageEditorPr
         mediaType: config.mediaType,
         videoThumbnail: config.videoThumbnail
       });
+      window.dispatchEvent(new CustomEvent('cms-content-updated'));
       toast.success('Kenyan Experiences page saved successfully');
       await onSave();
       onClose();
@@ -147,7 +160,7 @@ export const KenyanExperiencesPageEditor: React.FC<KenyanExperiencesPageEditorPr
     }
   };
 
-  const updateExperience = (index: number, field: keyof KenyanExperience, value: any) => {
+  const updateExperience = (index: number, field: keyof KenyanExperience, value: string | string[] | undefined) => {
     setConfig(prev => ({
       ...prev,
       experiences: prev.experiences.map((e, i) => i === index ? { ...e, [field]: value } : e)
@@ -276,7 +289,7 @@ export const KenyanExperiencesPageEditor: React.FC<KenyanExperiencesPageEditorPr
               <CardHeader><CardTitle className="text-lg">Form Field Labels</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 {Object.entries(config.formConfig.fields).map(([key, field]) => (
-                  <div key={key} className="grid grid-cols-2 gap-3 p-3 border rounded">
+                  <div key={key} className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 border rounded">
                     <div>
                       <Label>{key} - Label</Label>
                       <Input
@@ -303,6 +316,65 @@ export const KenyanExperiencesPageEditor: React.FC<KenyanExperiencesPageEditorPr
                         })}
                       />
                     </div>
+                    <div>
+                      <Label>Guidance (optional)</Label>
+                      <Input
+                        value={field.helpText || ''}
+                        onChange={e => setConfig({
+                          ...config,
+                          formConfig: {
+                            ...config.formConfig,
+                            fields: { ...config.formConfig.fields, [key]: { ...field, helpText: e.target.value } }
+                          }
+                        })}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader><CardTitle className="text-lg">Attendee Age Bands</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">The second band must start immediately after the first. These ages control the counters and the ranges saved with each registration.</p>
+                {config.formConfig.ageBands.map((band, index) => (
+                  <div key={band.key} className="grid grid-cols-1 sm:grid-cols-2 gap-3 border rounded p-3">
+                    <div>
+                      <Label htmlFor={`experience-band-${band.key}-min`}>Band {index + 1}: minimum age</Label>
+                      <Input
+                        id={`experience-band-${band.key}-min`}
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={band.minAge}
+                        onChange={e => setConfig({
+                          ...config,
+                          formConfig: {
+                            ...config.formConfig,
+                            ageBands: config.formConfig.ageBands.map((row, i) => i === index ? { ...row, minAge: Number(e.target.value) } : row)
+                          }
+                        })}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor={`experience-band-${band.key}-max`}>Band {index + 1}: maximum age</Label>
+                      <Input
+                        id={`experience-band-${band.key}-max`}
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={band.maxAge}
+                        onChange={e => setConfig({
+                          ...config,
+                          formConfig: {
+                            ...config.formConfig,
+                            ageBands: config.formConfig.ageBands.map((row, i) => i === index ? { ...row, maxAge: Number(e.target.value) } : row)
+                          }
+                        })}
+                      />
+                    </div>
+                    <p className="text-sm text-muted-foreground sm:col-span-2">Shown on the form: ages {experienceAgeRange(band)}</p>
                   </div>
                 ))}
               </CardContent>

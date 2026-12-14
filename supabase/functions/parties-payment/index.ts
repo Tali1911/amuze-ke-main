@@ -7,12 +7,13 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
 
 // BEGIN GENERATED PARTIES PRICING — run bun run sync:parties; do not edit this block.
-const { normalizePartiesPricing, estimateParty, partyRuleErrors, partyShouldLock, partyAgeBand }: Record<string, any> = (() => {
+const { normalizePartiesPricing, estimateParty, partyRuleErrors, partyShouldLock, partyAgeBand, partyAgeBandFromTurningAge, partyAgeRuleErrors }: Record<string, any> = (() => {
 // Birthday party prices and booking rules shared by the form, the staff screens and the payment
 // function. This file must stay self-contained (no imports): `bun run sync:parties` inlines it into
 // supabase/functions/parties-payment/index.ts so the server prices bookings the same way.
 const PARTY_HOME_VENUE = "other";
 const DEFAULT_PARTIES_PRICING = {
+    ageRules: { toddlerMaxAge: 2, teenMinAge: 16 },
     packages: [
         { key: "little-explorers", label: "Little Explorers", teenLabel: "Little Explorers", description: "For children aged 2 and under", rates: [1200, 1200, 1200], toddlerOnly: true, parkEntryIncluded: true },
         { key: "pick-and-play", label: "Pick & Play", teenLabel: "Pick & Play", description: "Any 2 activities", rates: [1000, 1000, 1000], toddlerOnly: false, parkEntryIncluded: false },
@@ -52,6 +53,35 @@ const partyWhole = (value, fallback, min = 0) => {
     return typeof n === "number" && Number.isFinite(n) && n >= min ? Math.round(n) : fallback;
 };
 const partyText = (value, fallback, max = 80) => typeof value === "string" && value.trim() ? value.trim().slice(0, max) : fallback;
+const partyAgeValue = (value, fallback) => {
+    if (value === undefined || value === null || value === "")
+        return fallback;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+};
+/** Invalid editor settings are rejected, never silently replaced with different eligibility rules. */
+const partyAgeRuleErrors = (raw) => {
+    const rules = (raw && typeof raw === "object" ? raw : {});
+    const toddler = Number(rules.toddlerMaxAge);
+    const teen = Number(rules.teenMinAge);
+    const errors = [];
+    if (!Number.isInteger(toddler) || toddler < 1)
+        errors.push("The oldest Little Explorers age must be a whole number of at least 1.");
+    if (!Number.isInteger(teen) || teen > 18)
+        errors.push("The first teen age must be a whole number no greater than 18.");
+    if (Number.isInteger(toddler) && Number.isInteger(teen) && teen - toddler < 2) {
+        errors.push("Leave at least one age between the Little Explorers and teen bands.");
+    }
+    return errors;
+};
+const partyAgeBandLabel = (band, rawRules) => {
+    const rules = (rawRules && typeof rawRules === "object" ? rawRules : DEFAULT_PARTIES_PRICING.ageRules);
+    if (band === "toddler")
+        return `${rules.toddlerMaxAge} and under`;
+    if (band === "teen")
+        return `${rules.teenMinAge} and over`;
+    return `${rules.toddlerMaxAge + 1} to ${rules.teenMinAge - 1} years`;
+};
 const partySavedList = (value) => Array.isArray(value) ? value.filter((v) => v && typeof v === "object") : [];
 /** Saved editor values, tolerating missing or mistyped entries; unknown packages, extras and venues are ignored. */
 const normalizePartiesPricing = (raw) => {
@@ -103,8 +133,13 @@ const normalizePartiesPricing = (raw) => {
     const small = partyWhole(savedLimits[0], base.tierLimits[0], 1);
     const medium = Math.max(small + 1, partyWhole(savedLimits[1], base.tierLimits[1], 1));
     const adultUnset = source.adultEntryRate === null || source.adultEntryRate === "" || source.adultEntryRate === undefined;
+    const savedAgeRules = (source.ageRules && typeof source.ageRules === "object" ? source.ageRules : {});
     return {
         packages,
+        ageRules: {
+            toddlerMaxAge: partyAgeValue(savedAgeRules.toddlerMaxAge, base.ageRules.toddlerMaxAge),
+            teenMinAge: partyAgeValue(savedAgeRules.teenMinAge, base.ageRules.teenMinAge),
+        },
         tierLimits: [small, medium],
         extras,
         venues,
@@ -116,8 +151,18 @@ const normalizePartiesPricing = (raw) => {
 const partyVenue = (pricing, venue) => pricing.venues.find((v) => v.key === venue) || null;
 const partyPackage = (pricing, key) => pricing.packages.find((p) => p.key === key) || null;
 const partyExtra = (pricing, key) => pricing.extras.find((e) => e.key === key) || null;
-/** Age band of the birthday child on the party day, from YYYY-MM-DD values: 2 and under, 3 to 15, 16 and over. */
-const partyAgeBand = (dateOfBirth, eventDate) => {
+const partyAgeBandFromTurningAge = (turningAge, rawRules = DEFAULT_PARTIES_PRICING.ageRules) => {
+    if (partyAgeRuleErrors(rawRules).length)
+        return null;
+    const rules = rawRules;
+    const text = typeof turningAge === "string" ? turningAge.trim() : turningAge;
+    const age = text === "18+" ? 18 : typeof text === "number" || typeof text === "string" ? Number(text) : NaN;
+    if (!Number.isInteger(age) || age < 1)
+        return null;
+    return age <= rules.toddlerMaxAge ? "toddler" : age >= rules.teenMinAge ? "teen" : "child";
+};
+/** Legacy bookings derive Age Turning from the birth date and party date, using the configured cut-offs. */
+const partyAgeBand = (dateOfBirth, eventDate, rawRules = DEFAULT_PARTIES_PRICING.ageRules) => {
     const read = (value) => {
         const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof value === "string" ? value : "");
         return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
@@ -131,7 +176,7 @@ const partyAgeBand = (dateOfBirth, eventDate) => {
         age -= 1;
     if (age < 0)
         return null;
-    return age <= 2 ? "toddler" : age >= 16 ? "teen" : "child";
+    return partyAgeBandFromTurningAge(age, rawRules);
 };
 /** Little Explorers is only for 2 and under; every other package is for 3 and over. */
 const partyPackagesFor = (pricing, band) => band === null ? pricing.packages : pricing.packages.filter((p) => p.toddlerOnly === (band === "toddler"));
@@ -217,8 +262,8 @@ const partyRuleErrors = (input, pricing) => {
     const band = input.ageBand ?? null;
     if (pkg && band !== null && pkg.toddlerOnly !== (band === "toddler")) {
         errors.package = pkg.toddlerOnly
-            ? `${pkg.label} is only for children aged 2 and under`
-            : `For a child aged 2 and under, choose ${pricing.packages.find((p) => p.toddlerOnly)?.label || "the toddler package"}`;
+            ? `${pkg.label} is only for children aged ${pricing.ageRules.toddlerMaxAge} and under`
+            : `For a child aged ${pricing.ageRules.toddlerMaxAge} and under, choose ${pricing.packages.find((p) => p.toddlerOnly)?.label || "the toddler package"}`;
     }
     const needsArchery = partyExtraKeys(pricing, input.extras).some((key) => partyExtra(pricing, key).needsArchery);
     if (venue && needsArchery && !venue.archeryAllowed)
@@ -242,7 +287,7 @@ const partyRuleErrors = (input, pricing) => {
 const partyShouldLock = (pricing, venue) => !!partyVenue(pricing, venue)?.lockOnPayment;
 /** Whole US dollars for the guide price. */
 const partyUsd = (amountKes, pricing) => Math.round(amountKes / pricing.usdRate);
-return { normalizePartiesPricing, estimateParty, partyRuleErrors, partyShouldLock, partyAgeBand };
+return { normalizePartiesPricing, estimateParty, partyRuleErrors, partyShouldLock, partyAgeBand, partyAgeBandFromTurningAge, partyAgeRuleErrors };
 })();
 // END GENERATED PARTIES PRICING
 
@@ -348,12 +393,15 @@ Deno.serve(async (req) => {
       childrenCount: reg.children_count,
       adultsBilled: reg.adults_billed,
       extras: reg.extras,
-      ageBand: partyAgeBand(String(firstChild?.dateOfBirth ?? '').slice(0, 10), String(reg.event_date ?? '').slice(0, 10)),
+      ageBand: firstChild?.ageTurning !== undefined && firstChild?.ageTurning !== null && firstChild?.ageTurning !== ''
+        ? partyAgeBandFromTurningAge(firstChild.ageTurning, pricing.ageRules)
+        : partyAgeBand(String(firstChild?.dateOfBirth ?? '').slice(0, 10), String(reg.event_date ?? '').slice(0, 10), pricing.ageRules),
       startTime: String(reg.start_time ?? '').slice(0, 5),
       endTime: String(reg.end_time ?? '').slice(0, 5),
     }
     const estimate = estimateParty(booking, pricing)
-    const ruleErrors = Object.values(partyRuleErrors(booking, pricing)).filter(Boolean)
+    const ruleErrors = [...partyAgeRuleErrors(pricing.ageRules), ...Object.values(partyRuleErrors(booking, pricing)).filter(Boolean)]
+    if (!booking.ageBand) ruleErrors.push('A valid Age Turning is required')
 
     const paidKES = Math.round((Number(tx.amount) || 0) / 100)
     const channel = String(tx.channel || '').toLowerCase()

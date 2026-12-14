@@ -26,11 +26,9 @@ import { leadsService } from "@/services/leadsService";
 import { invoiceService } from "@/services/invoiceService";
 import { useKenyanExperiencesPageConfig } from "@/hooks/useKenyanExperiencesPageConfig";
 import DynamicMedia from "@/components/content/DynamicMedia";
+import { DEFAULT_EXPERIENCE_AGE_BANDS, experienceAgeRange, experienceParticipantRecords, experienceParticipantTotal } from "@/utils/experienceParticipants";
 
-const participantSchema = z.object({
-  name: z.string().min(1, "Participant name is required").max(100),
-  ageRange: z.enum(["9-12", "13-17"], { required_error: "Age range is required" }),
-});
+const participantCount = z.string().regex(/^\d{0,5}$/, "Enter a whole, non-negative number");
 
 const preferredDateSchema = z.object({
   date: z.date({ required_error: "Date is required" }),
@@ -38,7 +36,7 @@ const preferredDateSchema = z.object({
 
 const kenyanExperiencesSchema = z.object({
   parentLeader: z.string().min(1, "Parent/Leader name is required").max(100),
-  participants: z.array(participantSchema).min(1, "At least one participant is required"),
+  participantCounts: z.object({ younger: participantCount, older: participantCount }),
   circuit: z.enum(["mt-kenya", "coast", "mara", "chalbi", "western"]),
   preferredDates: z.array(preferredDateSchema).min(1, "At least one preferred date is required"),
   transport: z.boolean().default(false),
@@ -49,6 +47,10 @@ const kenyanExperiencesSchema = z.object({
   participationConsent: z.literal(true, {
     errorMap: () => ({ message: "You must read and accept the participation form" }),
   }),
+}).superRefine((data, ctx) => {
+  if (Number(data.participantCounts.younger || 0) + Number(data.participantCounts.older || 0) < 1) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["participantCounts"], message: "At least one participant is required" });
+  }
 });
 
 type KenyanExperiencesFormData = z.infer<typeof kenyanExperiencesSchema>;
@@ -145,20 +147,11 @@ const KenyanExperiencesProgram = () => {
   } = useForm<KenyanExperiencesFormData>({
     resolver: zodResolver(kenyanExperiencesSchema),
     defaultValues: {
-      participants: [{ name: "", ageRange: "9-12" as const }],
-      preferredDates: [{ date: undefined as any }],
+      participantCounts: { younger: "0", older: "0" },
+      preferredDates: [{ date: undefined }],
       transport: false,
       consent: undefined,
     },
-  });
-
-  const {
-    fields: participantFields,
-    append: appendParticipant,
-    remove: removeParticipant,
-  } = useFieldArray({
-    control,
-    name: "participants",
   });
 
   const {
@@ -206,10 +199,12 @@ const KenyanExperiencesProgram = () => {
   }, [clientProfile, isSignedIn, setValue]);
 
   const onSubmit = async (data: KenyanExperiencesFormData) => {
+    const participants = experienceParticipantRecords(data.participantCounts, config?.formConfig?.ageBands || DEFAULT_EXPERIENCE_AGE_BANDS);
+    const submission = { ...data, participants };
     try {
       // Save to database
       const { kenyanExperiencesService } = await import("@/services/programRegistrationService");
-      const registration = await kenyanExperiencesService.create(data);
+      const registration = await kenyanExperiencesService.create(submission);
 
       // Capture lead
       await leadsService.createLead({
@@ -218,7 +213,7 @@ const KenyanExperiencesProgram = () => {
         phone: data.phone,
         program_type: "kenyan-experiences",
         program_name: data.circuit,
-        form_data: data,
+        form_data: submission,
         source: "website_registration",
       });
 
@@ -231,10 +226,10 @@ const KenyanExperiencesProgram = () => {
         western: 65000,
       };
       const basePrice = circuitPricing[data.circuit] || 75000;
-      const totalAmount = basePrice * data.participants.length;
+      const totalAmount = basePrice * experienceParticipantTotal(participants);
 
       try {
-        const registrationId = (registration as any)?.id || crypto.randomUUID();
+        const registrationId = (registration as { id?: unknown } | null)?.id || crypto.randomUUID();
         await invoiceService.createFromRegistration({
           id: String(registrationId),
           type: "kenyan-experiences",
@@ -242,9 +237,9 @@ const KenyanExperiencesProgram = () => {
           email: data.email,
           programName: `Kenyan Experiences - ${data.circuit.replace("-", " ").replace(/\b\w/g, (l) => l.toUpperCase())}`,
           totalAmount,
-          children: data.participants.map((p) => ({
-            childName: p.name,
-            price: basePrice,
+          children: participants.map((p) => ({
+            childName: `${p.count} participants aged ${p.ageRange}`,
+            price: basePrice * (p.count || 0),
           })),
         });
         console.log("✅ Auto-invoice created for Kenyan Experiences registration");
@@ -261,7 +256,7 @@ const KenyanExperiencesProgram = () => {
           registrationDetails: {
             parentLeader: data.parentLeader,
             circuit: data.circuit,
-            participants: data.participants,
+            participants,
             transport: data.transport,
             registrationId: registration && "id" in registration ? registration.id : undefined,
           },
@@ -276,12 +271,13 @@ const KenyanExperiencesProgram = () => {
           "Registration submitted successfully! Check your email for confirmation.",
       );
       reset();
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const submissionError = error as { message?: string; details?: string; hint?: string };
       console.error("Registration error:", error);
-      console.error("Error details:", error?.message, error?.details, error?.hint);
+      console.error("Error details:", submissionError?.message, submissionError?.details, submissionError?.hint);
       toast.error(
         config?.formConfig?.messages?.errorMessage ||
-          error?.message ||
+          submissionError?.message ||
           "Failed to submit registration. Please try again.",
       );
     }
@@ -425,85 +421,45 @@ const KenyanExperiencesProgram = () => {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <Label className="text-base font-medium">Participants *</Label>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => appendParticipant({ name: "", ageRange: "9-12" as const })}
-                  >
-                    <Plus className="w-4 h-4 mr-1" />
-                    Add Participant
-                  </Button>
-                </div>
-
-                <div className="space-y-4">
-                  {participantFields.map((field, index) => (
-                    <div key={field.id} className="flex gap-3 items-start">
-                      <div className="flex-1 space-y-3">
-                        <div>
-                          <Label className="text-sm">Participant Name</Label>
-                          <Input
-                            {...register(`participants.${index}.name`)}
-                            className="mt-1"
-                            placeholder="Enter full name"
-                          />
-                          {errors.participants?.[index]?.name && (
-                            <p className="text-destructive text-sm mt-1">{errors.participants[index]?.name?.message}</p>
-                          )}
-                        </div>
-
-                        <div>
-                          <Label className="text-sm">Age Range</Label>
-                          <Controller
-                            name={`participants.${index}.ageRange`}
-                            control={control}
-                            render={({ field }) => (
-                              <Select onValueChange={field.onChange} value={field.value}>
-                                <SelectTrigger className="mt-1">
-                                  <SelectValue placeholder="Select age range" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="9-12">9-12 years</SelectItem>
-                                  <SelectItem value="13-17">13-17 years</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            )}
-                          />
-                          {errors.participants?.[index]?.ageRange && (
-                            <p className="text-destructive text-sm mt-1">
-                              {errors.participants[index]?.ageRange?.message}
-                            </p>
-                          )}
-                        </div>
+                <Label className="text-base font-medium">{config?.formConfig?.fields?.participants?.label || "Participants"} *</Label>
+                {config?.formConfig?.fields?.participants?.helpText && <p className="text-sm text-muted-foreground mt-1">{config.formConfig.fields.participants.helpText}</p>}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+                  {(config?.formConfig?.ageBands || DEFAULT_EXPERIENCE_AGE_BANDS).map((band) => {
+                    const fieldKey = band.key === "younger" ? "youngerParticipants" : "olderParticipants";
+                    const fieldText = config?.formConfig?.fields?.[fieldKey];
+                    return (
+                      <div key={band.key}>
+                        <Label htmlFor={`participants-${band.key}`} className="text-sm">
+                          {fieldText?.label || "Participants"} (Ages {experienceAgeRange(band)})
+                        </Label>
+                        <Input
+                          id={`participants-${band.key}`}
+                          type="number"
+                          min={0}
+                          step={1}
+                          inputMode="numeric"
+                          {...register(`participantCounts.${band.key}`)}
+                          className="mt-1"
+                          placeholder={fieldText?.placeholder || "0"}
+                        />
+                        {fieldText?.helpText && <p className="text-xs text-muted-foreground mt-1">{fieldText.helpText}</p>}
+                        {errors.participantCounts?.[band.key] && <p className="text-destructive text-sm mt-1">{errors.participantCounts[band.key]?.message}</p>}
                       </div>
-
-                      {participantFields.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="icon"
-                          onClick={() => removeParticipant(index)}
-                          className="mt-8"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
-                {errors.participants && typeof errors.participants.message === "string" && (
-                  <p className="text-destructive text-sm mt-1">{errors.participants.message}</p>
-                )}
+                <p className="text-sm font-medium mt-3" aria-live="polite">
+                  {config?.formConfig?.fields?.totalParticipants?.label || "Total participants"}: {experienceParticipantTotal(experienceParticipantRecords(watch("participantCounts"), config?.formConfig?.ageBands || DEFAULT_EXPERIENCE_AGE_BANDS))}
+                </p>
+                {errors.participantCounts && typeof errors.participantCounts.message === "string" && <p className="text-destructive text-sm mt-1">{errors.participantCounts.message}</p>}
               </div>
 
               <div>
-                <Label className="text-base font-medium">
+                <Label htmlFor="experience-circuit" className="text-base font-medium">
                   {config?.formConfig?.fields?.experience?.label || "Circuit"} *
                 </Label>
-                <Select onValueChange={(value) => setValue("circuit", value as any)}>
-                  <SelectTrigger className="mt-2">
+                <Select onValueChange={(value) => setValue("circuit", value as KenyanExperiencesFormData["circuit"])}>
+                  <SelectTrigger id="experience-circuit" aria-label={config?.formConfig?.fields?.experience?.label || "Circuit"} className="mt-2">
                     <SelectValue
                       placeholder={config?.formConfig?.fields?.experience?.placeholder || "Select a circuit"}
                     />
@@ -527,7 +483,7 @@ const KenyanExperiencesProgram = () => {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => appendDate({ date: undefined as any })}
+                    onClick={() => appendDate({ date: undefined })}
                   >
                     <Plus className="w-4 h-4 mr-1" />
                     Add Date

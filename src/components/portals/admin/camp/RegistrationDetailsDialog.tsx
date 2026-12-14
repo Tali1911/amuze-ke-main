@@ -18,7 +18,6 @@ import { campRegistrationService } from '@/services/campRegistrationService';
 import { toast } from 'sonner';
 import { Save, User, Split, Plus, Calendar, DollarSign, FileText, ShieldCheck, ShieldX, Printer } from 'lucide-react';
 import { formatShortDate } from '@/utils/dateMapper';
-import { printCampReceipt } from '@/utils/printReceipt';
 import { resolveCampAmountPaid } from '@/utils/campPayment';
 import { buildCampReceipt, receiptTotals } from '@/utils/campReceipt';
 import { attendanceService } from '@/services/attendanceService';
@@ -29,6 +28,7 @@ import { SplitChildDialog } from './SplitChildDialog';
 import { useHomeschoolingPageConfig } from '@/hooks/useHomeschoolingPageConfig';
 import { homeschoolingRates, homeschoolingDayRate, HOMESCHOOLING_HALF_DAY_SLOTS } from '@/utils/homeschoolingSessions';
 import { ExtraActivitiesDialog, ExtraActivityTarget } from '../../shared/ExtraActivitiesDialog';
+import { CampReceiptDialog } from './CampReceiptDialog';
 
 interface RegistrationDetailsDialogProps {
   open: boolean;
@@ -64,6 +64,8 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
   const [adminNote, setAdminNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [loadingPayment, setLoadingPayment] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptPaymentReady, setReceiptPaymentReady] = useState(false);
   // null = attendance could not be loaded, so attended-day figures are withheld rather than guessed.
   const [attendance, setAttendance] = useState<CampAttendance[] | null>(null);
 
@@ -137,26 +139,35 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
   // Load existing payment amount when dialog opens or editing starts
   useEffect(() => {
     if (!open) return;
+    let active = true;
     const loadExistingPayment = async () => {
       setLoadingPayment(true);
+      setReceiptPaymentReady(false);
+      setReceiptOpen(false);
+      setAttendance(null);
       const gross = registration.total_amount || 0;
       const disc = Number((registration as any).discount_amount) || 0;
       const net = Math.max(0, gross - disc);
       try {
-        setAttendance(await attendanceService.getAttendanceByRegistration(registration.id!));
+        const visits = await attendanceService.getAttendanceByRegistration(registration.id!, { requireComplete: true });
+        if (active) setAttendance(visits);
       } catch {
-        setAttendance(null);
+        if (active) setAttendance(null);
       }
       try {
-        const amount = await campRegistrationService.getAmountPaidForRegistration(registration.id!);
-        setAmountPaid(resolveCampAmountPaid(registration, amount, net));
+        const amount = await campRegistrationService.getAmountPaidForRegistration(registration.id!, { requireComplete: true });
+        if (active) {
+          setAmountPaid(resolveCampAmountPaid(registration, amount, net));
+          setReceiptPaymentReady(true);
+        }
       } catch {
-        setAmountPaid(resolveCampAmountPaid(registration, 0, net));
+        if (active) setAmountPaid(resolveCampAmountPaid(registration, 0, net));
       } finally {
-        setLoadingPayment(false);
+        if (active) setLoadingPayment(false);
       }
     };
     loadExistingPayment();
+    return () => { active = false; };
   }, [open, registration.id, registration.payment_status, registration.billing_doc_type, registration.admin_notes, registration.total_amount]);
 
   const derivedStatus = useMemo(() => derivePaymentStatus(amountPaid, netTotal), [amountPaid, netTotal]);
@@ -463,22 +474,14 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() =>
-                  receipt && printCampReceipt({
-                    registration,
-                    receipt,
-                    amountPaid,
-                    discountAmount: savedDiscount,
-                    paymentMethod: registration.payment_method,
-                    paymentReference: registration.payment_reference || undefined,
-                  })
-                }
-                disabled={loadingPayment || !receipt}
+                onClick={() => setReceiptOpen(true)}
+                disabled={loadingPayment || !receipt || !receiptPaymentReady}
               >
                 <Printer className="h-4 w-4 mr-2" />
                 Print Receipt
               </Button>
             </div>
+            {!loadingPayment && !receiptPaymentReady && <p className="text-sm text-destructive mb-3">Payment details could not be verified. Close and reopen to retry before printing a receipt.</p>}
             {editing ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
@@ -779,6 +782,8 @@ export const RegistrationDetailsDialog: React.FC<RegistrationDetailsDialogProps>
           </div>
         </div>
         <ExtraActivitiesDialog target={activityTarget} onClose={() => setActivityTarget(null)} />
+        {open && receipt && receiptPaymentReady && receiptOpen && <CampReceiptDialog open={receiptOpen} onOpenChange={setReceiptOpen}
+          registration={registration} receipt={receipt} amountPaid={amountPaid} discount={savedDiscount} />}
         <SplitChildDialog registration={registration} childIndex={splitChildIndex} onClose={() => setSplitChildIndex(null)} onUpdated={handleParentUpdated} />
       </DialogContent>
     </Dialog>

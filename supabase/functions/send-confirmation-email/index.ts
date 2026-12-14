@@ -490,6 +490,9 @@ const handler = async (req: Request): Promise<Response> => {
         const { data } = await supabase.from("parties_registrations").select("*").eq("id", regId).maybeSingle();
         row = data || null;
       }
+      const firstChild = hasNewColumns && Array.isArray(row.children) ? row.children[0] : Array.isArray(d.children) ? d.children[0] : null;
+      const ageTurning = firstChild?.ageTurning == null ? "" : String(firstChild.ageTurning);
+      const ageBandLabel = typeof firstChild?.ageBandLabel === "string" ? firstChild.ageBandLabel : "";
       const packages: Record<string, string> = { "little-explorers": "Little Explorers", "pick-and-play": "Pick & Play", "amuse-party": "Amuse Party", "ultimate-celebration": "Ultimate Celebration" };
       const extraLabels: Record<string, string> = { "face-painting": "Face painting", "balloon-art": "Balloon art", archery: "Archery", decor: "Birthday cake styling & décor", catering: "Catering & cupcakes", photography: "Photography", pinata: "Piñata", clown: "Clown", "photo-booth": "Photo booth", "bouncy-castle": "Bouncy castle", "dj-sound": "DJ & sound system", "puppet-show": "Puppet show", mascot: "Mascot appearance", "party-favours": "Party favours" };
       const hasNewColumns = !!row && row.package != null;
@@ -518,6 +521,10 @@ const handler = async (req: Request): Promise<Response> => {
           ["Venue", clip(src.venue)],
           ["Party date", clip(String(src.eventDate ?? "").slice(0, 10), 40)],
           ["Time", clip(time, 40)],
+          ["Birthday child", clip(firstChild?.childName, 100)],
+          ["Age turning", clip(ageTurning, 10)],
+          ["Age band", clip(ageBandLabel, 40)],
+          ["Medical or allergy notes", clip(firstChild?.specialNeeds, 500)],
           ["Children", clip(src.children, 10)],
           ["Adults attending", Number(src.adults) > 0 ? clip(src.adults, 10) : ""],
           ["Extras", clip(extras.map((e: string) => extraLabels[e] || e).join(", "), 300)],
@@ -619,7 +626,7 @@ const handler = async (req: Request): Promise<Response> => {
 
     // Build children details section for camp registrations
     let childrenSection = "";
-    if (registrationDetails?.children && registrationDetails.children.length > 0) {
+    if (programType !== "parties" && registrationDetails?.children && registrationDetails.children.length > 0) {
       const childrenHtml = registrationDetails.children
         .map((child, index) => {
           const selectedDates = child.selectedDates?.join(", ") || "Not specified";
@@ -652,18 +659,26 @@ const handler = async (req: Request): Promise<Response> => {
     // Build program-specific details
     let programDetails = "";
     switch (programType) {
-      case "kenyan-experiences":
+      case "kenyan-experiences": {
+        const participantRows = Array.isArray(registrationDetails?.participants) ? registrationDetails.participants : [];
+        const breakdown = participantRows.map((participant) => {
+          const range = String(participant?.ageRange || "age not recorded").slice(0, 40);
+          const count = Object.prototype.hasOwnProperty.call(participant || {}, "count") ? Math.max(0, Number(participant.count) || 0) : 1;
+          return `${count} aged ${range}`;
+        }).filter(Boolean).join(", ");
         programDetails = `
           <div style="margin: 20px 0;">
             <h3 style="color: #2d5016;">Program Information</h3>
             <ul style="padding-left: 20px;">
               <li><strong>Duration:</strong> 5 Days</li>
+              <li><strong>Participants:</strong> ${escapeHtml(breakdown || "Not provided")}</li>
               <li><strong>Activities:</strong> Cultural immersion, nature walks, traditional crafts</li>
               <li><strong>Location:</strong> Various locations across Kenya</li>
             </ul>
           </div>
         `;
         break;
+      }
       case "homeschooling":
         programDetails = `
           <div style="margin: 20px 0;">

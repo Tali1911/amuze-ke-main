@@ -215,6 +215,9 @@ export const mergePartiesConfig = (saved: unknown): PartiesPageConfig => {
     videoThumbnail: s.videoThumbnail,
   };
   if (s.contentVersion !== PARTIES_CONTENT_VERSION) return { ...base, ...media };
+  const savedText = { ...(s.formConfig?.text || {}) };
+  delete savedText.dateOfBirthLabel;
+  delete savedText.selectDateOfBirthPlaceholder;
   return {
     ...base,
     ...media,
@@ -224,7 +227,7 @@ export const mergePartiesConfig = (saved: unknown): PartiesPageConfig => {
     formConfig: {
       ...base.formConfig,
       ...(s.formConfig || {}),
-      text: resolveProgramFormText("parties", s.formConfig?.text),
+      text: resolveProgramFormText("parties", savedText),
       buttons: { ...base.formConfig.buttons, ...(s.formConfig?.buttons || {}) },
       messages: { ...base.formConfig.messages, ...(s.formConfig?.messages || {}) },
     },

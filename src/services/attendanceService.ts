@@ -189,15 +189,24 @@ export const attendanceService = {
     return this.getAttendanceByDate(today, campType);
   },
 
-  async getAttendanceByRegistration(registrationId: string) {
-    const { data, error } = await supabase
-      .from('camp_attendance')
-      .select('*')
-      .eq('registration_id', registrationId)
-      .order('attendance_date', { ascending: false });
-
-    if (error) throw error;
-    return data as CampAttendance[];
+  async getAttendanceByRegistration(registrationId: string, options?: { requireComplete?: boolean }) {
+    const rows: CampAttendance[] = [];
+    const pageSize = 500;
+    let offset = 0;
+    do {
+      let query = supabase
+        .from('camp_attendance')
+        .select('*')
+        .eq('registration_id', registrationId)
+        .order('attendance_date', { ascending: false });
+      if (options?.requireComplete) query = query.order('id').range(offset, offset + pageSize - 1);
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...(data || []) as CampAttendance[]);
+      if (!options?.requireComplete || (data || []).length < pageSize) break;
+      offset += pageSize;
+    } while (true);
+    return rows;
   },
 
   async getAttendanceSummary(campType?: string, startDate?: string, endDate?: string) {

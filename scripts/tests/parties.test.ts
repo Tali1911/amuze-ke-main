@@ -6,12 +6,16 @@ import {
   generatePartyQuoteNumber,
   normalizePartiesPricing,
   partyAgeBand,
+  partyAgeBandFromTurningAge,
+  partyAgeBandLabel,
+  partyAgeRuleErrors,
   partyDocument,
   partyExportCells,
   PARTY_EXPORT_HEADERS,
   partyPackageLabel,
   partyPackagesFor,
   partyRuleErrors,
+  partySummary,
   partyShouldLock,
   partySlotAvailability,
   partySlotsOverlap,
@@ -133,6 +137,39 @@ describe("Age bands and packages", () => {
     expect(partyPackageLabel(amuse, "teen")).toBe("Adventure Package");
     expect(partyPackageLabel(ultimate, "teen")).toBe("Ultimate Adventure");
     expect(partyPackageLabel(amuse, "child")).toBe("Amuse Party");
+  });
+  test("Age Turning uses default boundaries and 18+ is teen", () => {
+    expect(partyAgeBandFromTurningAge("2", p.ageRules)).toBe("toddler");
+    expect(partyAgeBandFromTurningAge("3", p.ageRules)).toBe("child");
+    expect(partyAgeBandFromTurningAge("15", p.ageRules)).toBe("child");
+    expect(partyAgeBandFromTurningAge("16", p.ageRules)).toBe("teen");
+    expect(partyAgeBandFromTurningAge("18+", p.ageRules)).toBe("teen");
+    expect(partyAgeBandFromTurningAge("0", p.ageRules)).toBeNull();
+  });
+
+  test("CMS age cut-offs control package eligibility and generated labels", () => {
+    const custom = normalizePartiesPricing({ ageRules: { toddlerMaxAge: 3, teenMinAge: 14 } });
+    expect(partyAgeBandFromTurningAge("3", custom.ageRules)).toBe("toddler");
+    expect(partyAgeBandFromTurningAge("4", custom.ageRules)).toBe("child");
+    expect(partyAgeBandFromTurningAge("13", custom.ageRules)).toBe("child");
+    expect(partyAgeBandFromTurningAge("14", custom.ageRules)).toBe("teen");
+    expect(partyPackagesFor(custom, "toddler").map((x) => x.key)).toEqual(["little-explorers"]);
+    expect(partyRuleErrors({ venue: "karura-f", package: "little-explorers", childrenCount: 5, ageBand: "child", startTime: "10:00", endTime: "12:00" }, custom).package).toContain("3 and under");
+    expect(partyAgeBandLabel("child", custom.ageRules)).toBe("4 to 13 years");
+  });
+
+  test("invalid CMS cut-offs fail closed instead of guessing a band", () => {
+    expect(partyAgeRuleErrors({ toddlerMaxAge: 2.5, teenMinAge: 16 })).toHaveLength(1);
+    expect(partyAgeRuleErrors({ toddlerMaxAge: 15, teenMinAge: 16 })).toContain("Leave at least one age between the Little Explorers and teen bands.");
+    expect(partyAgeRuleErrors({ toddlerMaxAge: 2, teenMinAge: 19 })).toContain("The first teen age must be a whole number no greater than 18.");
+    expect(partyAgeBandFromTurningAge("3", { toddlerMaxAge: 2, teenMinAge: 19 })).toBeNull();
+  });
+
+  test("new party rows expose Age Turning and keep their booked age-band label", () => {
+    const custom = normalizePartiesPricing({ ageRules: { toddlerMaxAge: 3, teenMinAge: 14 } });
+    const summary = partySummary({ children_count: 4, children: [{ childName: "A", ageTurning: "4", ageBand: "child", ageBandLabel: "4 to 13 years" }] }, custom);
+    expect(summary.ageTurning).toBe("4");
+    expect(summary.ageBand).toBe("4 to 13 years");
   });
 });
 

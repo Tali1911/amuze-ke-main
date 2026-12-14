@@ -127,3 +127,55 @@ export function receiptTotals(receipt: CampReceipt, discount: number, amountPaid
   const status = paid <= 0 ? (net > 0 ? 'unpaid' : 'no charge') : credit > 0 ? (receipt.hasUpcoming ? 'paid in advance' : 'overpaid') : balance > 0 ? 'partial' : 'paid';
   return { net, paid, balance, credit, status };
 }
+
+export type PaymentReceiptMode = 'full' | 'selected';
+
+export interface PaymentReceiptLine {
+  key: string;
+  childName: string;
+  date: string;
+  session: string;
+  /** Net service charge, before limiting coverage to money actually received. */
+  charge: number;
+  amount: number;
+}
+
+const cents = (value: number) => Number.isFinite(value) ? Math.round(Math.max(0, value) * 100) : 0;
+
+/** Read-only projection: allocate once across ALL attended days before filtering.
+ * Selection never moves payment from one day to another or creates a payment.
+ */
+export function paymentReceiptProjection(
+  receipt: CampReceipt,
+  discount: number,
+  amountPaid: number,
+  mode: PaymentReceiptMode,
+  selectedKeys: readonly string[] = [],
+) {
+  let discountLeft = cents(discount);
+  let paymentLeft = cents(amountPaid);
+  const candidates: PaymentReceiptLine[] = receipt.children.flatMap((child, childIndex) =>
+    child.days.filter(day => day.status === 'attended').map(day => ({
+      key: JSON.stringify([childIndex, day.date]), childName: child.childName,
+      date: day.date, session: day.session, charge: day.amount, amount: 0,
+    })),
+  ).sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+
+  for (const line of candidates) {
+    const gross = cents(line.charge);
+    const appliedDiscount = Math.min(gross, discountLeft);
+    discountLeft -= appliedDiscount;
+    const net = gross - appliedDiscount;
+    const covered = Math.min(net, paymentLeft);
+    paymentLeft -= covered;
+    line.charge = net / 100;
+    line.amount = covered / 100;
+  }
+  const selected = new Set(selectedKeys);
+  const lines = candidates.filter(line => line.amount > 0 && (mode === 'full' || selected.has(line.key)));
+  const advance = mode === 'full' ? paymentLeft / 100 : 0;
+  const total = (lines.reduce((sum, line) => sum + cents(line.amount), 0) + cents(advance)) / 100;
+  return { mode, candidates, lines, advance, total, partial: lines.some(line => line.amount < line.charge) };
+}
+
+export type PaymentReceiptProjection = ReturnType<typeof paymentReceiptProjection>;

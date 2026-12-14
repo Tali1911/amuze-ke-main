@@ -10,6 +10,7 @@ import { PARTY_SLOT_TAKEN, partiesLockService } from '@/services/partiesLockServ
 import { quotationService } from '@/services/quotationService';
 import { invoiceService } from '@/services/invoiceService';
 import { PartyRow, partySummary } from '@/utils/parties';
+import { usePartiesPageConfig } from '@/hooks/usePartiesPageConfig';
 
 interface Props {
   registration: PartyRow & { id: string };
@@ -19,7 +20,8 @@ interface Props {
 /** Staff details and actions for one party booking: mark paid, lock or release its time, quotation. */
 export const PartyBookingPanel: React.FC<Props> = ({ registration, onChanged }) => {
   const queryClient = useQueryClient();
-  const summary = partySummary(registration);
+  const { config } = usePartiesPageConfig();
+  const summary = partySummary(registration, config?.pricing);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const lockKey = ['party-lock', registration.id];
@@ -74,7 +76,7 @@ export const PartyBookingPanel: React.FC<Props> = ({ registration, onChanged }) 
 
   const downloadQuotation = () => {
     try {
-      invoiceService.downloadPDF(quotationService.buildPartyInvoiceShape(registration), 'quotation');
+      invoiceService.downloadPDF(quotationService.buildPartyInvoiceShape(registration, config?.pricing), 'quotation');
     } catch (e) {
       toast.error((e instanceof Error ? e.message : '') || 'Could not create the quotation');
     }
@@ -85,6 +87,7 @@ export const PartyBookingPanel: React.FC<Props> = ({ registration, onChanged }) 
       <h4 className="font-semibold">Party Booking</h4>
       <div className="space-y-1">
         <p><strong>Package:</strong> {summary.packageLabel}</p>
+        <p><strong>Age turning:</strong> {summary.ageTurning}</p>
         <p><strong>Age band:</strong> {summary.ageBand}</p>
         <p><strong>Children:</strong> {summary.children}</p>
         <p><strong>Adults added to the bill:</strong> {summary.adultsBilled}</p>

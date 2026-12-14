@@ -25,6 +25,7 @@ import { exportService } from '@/services/exportService';
 import { eventBookingSummary, eventProgramFromTab } from '@/utils/eventBookingDetails';
 import TeamBuildingBookingPanel from './TeamBuildingBookingPanel';
 import PartyBookingPanel from './PartyBookingPanel';
+import { experienceParticipantTotal } from '@/utils/experienceParticipants';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export const ProgramRegistrationsManager = () => {
@@ -277,22 +278,22 @@ export const ProgramRegistrationsManager = () => {
 
         {registration.participants && (
           <div>
-            <h4 className="font-semibold mb-2">Participants</h4>
+              <h4 className="font-semibold mb-2">Participants ({experienceParticipantTotal(registration.participants)})</h4>
             <div className="space-y-2">
               {Array.isArray(registration.participants) ? (
                 registration.participants.map((participant: any, index: number) => (
                   <Card key={index} className="p-3 bg-muted/50">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="font-medium">{participant.name || 'N/A'}</p>
+                        <p className="font-medium">{Object.prototype.hasOwnProperty.call(participant, 'count') ? `${participant.count || 0} participants` : participant.name || 'N/A'}</p>
                         {participant.ageRange && (
-                          <p className="text-sm text-muted-foreground">Age: {participant.ageRange}</p>
+                          <p className="text-sm text-muted-foreground">Age band: {participant.ageRange}</p>
                         )}
                         {participant.age && (
                           <p className="text-sm text-muted-foreground">Age: {participant.age}</p>
                         )}
                       </div>
-                      <Badge variant="outline">Participant {index + 1}</Badge>
+                      <Badge variant="outline">{Object.prototype.hasOwnProperty.call(participant, 'count') ? 'Age band' : `Participant ${index + 1}`}</Badge>
                     </div>
                   </Card>
                 ))
@@ -312,7 +313,13 @@ export const ProgramRegistrationsManager = () => {
                   <Card key={index} className="p-3 bg-muted/50">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="font-medium">{child.name || 'N/A'}</p>
+                        <p className="font-medium">{child.name || child.childName || 'N/A'}</p>
+                        {child.ageTurning && (
+                          <p className="text-sm text-muted-foreground">Age turning: {child.ageTurning}</p>
+                        )}
+                        {child.dateOfBirth && !child.ageTurning && (
+                          <p className="text-sm text-muted-foreground">Date of birth: {child.dateOfBirth}</p>
+                        )}
                         {child.ageRange && (
                           <p className="text-sm text-muted-foreground">Age: {child.ageRange}</p>
                         )}

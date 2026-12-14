@@ -7,6 +7,7 @@ import { EVENT_EXPORT_HEADERS, eventExportCells, eventProgramFromName } from '@/
 import { TEAM_BUILDING_EXPORT_HEADERS, teamBuildingExportCells, teamBuildingSummary } from '@/utils/teamBuilding';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
+import { experienceParticipantBreakdown, experienceParticipantTotal } from '@/utils/experienceParticipants';
 
 export const exportService = {
   // Export registrations to CSV
@@ -189,7 +190,7 @@ export const exportService = {
     if (registrations[0]?.parent_name) headers.splice(1, 0, 'Parent Name');
     if (registrations[0]?.parent_leader) headers.splice(1, 0, 'Parent/Leader');
     if (registrations[0]?.school_name) headers.splice(1, 0, 'School Name');
-    if (registrations[0]?.participants) headers.push('Participants Count');
+    if (registrations[0]?.participants) headers.push('Participants Count', 'Participant Age Bands');
     if (registrations[0]?.children) headers.push('Children Count');
     const eventProgram = eventProgramFromName(programType);
     if (eventProgram) headers.push(...EVENT_EXPORT_HEADERS);
@@ -208,7 +209,7 @@ export const exportService = {
       if (reg.parent_name) row.splice(1, 0, reg.parent_name);
       if (reg.parent_leader) row.splice(1, 0, reg.parent_leader);
       if (reg.school_name) row.splice(1, 0, reg.school_name);
-      if (reg.participants) row.push(reg.participants.length || 0);
+      if (reg.participants) row.push(experienceParticipantTotal(reg.participants), experienceParticipantBreakdown(reg.participants));
       if (reg.children) row.push(reg.children.length || 0);
       if (eventProgram) row.push(...eventExportCells(reg, eventProgram));
       if (eventProgram === 'team-building') row.push(...teamBuildingExportCells(reg));
@@ -230,6 +231,7 @@ export const exportService = {
   // Export program registrations to PDF
   exportProgramToPDF: (registrations: any[], programType: string, filename?: string) => {
     const eventProgram = eventProgramFromName(programType);
+    const isKenyanExperience = programType === 'Kenyan Experiences' || programType === 'kenyan-experiences';
     // Event bookings carry four extra columns, so they print on a landscape page.
     const doc = eventProgram ? new jsPDF({ orientation: 'landscape' }) : new jsPDF();
     
@@ -246,6 +248,7 @@ export const exportService = {
       reg.email,
       reg.status,
       new Date(reg.created_at).toLocaleDateString(),
+      ...(isKenyanExperience ? [experienceParticipantTotal(reg.participants), experienceParticipantBreakdown(reg.participants)] : []),
       ...(eventProgram ? eventExportCells(reg, eventProgram) : []),
       ...(eventProgram === 'team-building'
         ? (({ programme, estimate, payment }) => [programme, estimate, payment])(teamBuildingSummary(reg))
@@ -256,7 +259,7 @@ export const exportService = {
     ]);
 
     autoTable(doc, {
-      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(eventProgram ? EVENT_EXPORT_HEADERS : []), ...(eventProgram === 'team-building' ? ['Programme', 'Estimate', 'Payment'] : []), ...(eventProgram === 'parties' ? ['Package', 'Estimate', 'Payment'] : [])]],
+      head: [['ID', 'Name', 'Email', 'Status', 'Date', ...(isKenyanExperience ? ['Participants', 'Age Bands'] : []), ...(eventProgram ? EVENT_EXPORT_HEADERS : []), ...(eventProgram === 'team-building' ? ['Programme', 'Estimate', 'Payment'] : []), ...(eventProgram === 'parties' ? ['Package', 'Estimate', 'Payment'] : [])]],
       body: tableData,
       startY: 40,
       styles: { fontSize: 8, cellPadding: 2 },
@@ -275,7 +278,7 @@ export const exportService = {
     });
 
     const totalParticipants = registrations.reduce((sum, reg) => {
-      if (reg.participants) return sum + (reg.participants.length || 0);
+      if (reg.participants) return sum + experienceParticipantTotal(reg.participants);
       if (reg.children) return sum + (reg.children.length || 0);
       return sum + 1;
     }, 0);

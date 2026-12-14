@@ -6,6 +6,8 @@ import {
   PartyLine,
   estimateParty,
   partyAgeBand,
+  partyAgeBandFromTurningAge,
+  partyAgeBandLabel,
   partyExtra,
   partyPackage,
   partyPackageLabel,
@@ -68,10 +70,24 @@ const text = (value: unknown) => (typeof value === 'string' && value.trim() ? va
 export const partyRowExtras = (row: PartyRow | null | undefined): string[] =>
   Array.isArray(row?.extras) ? (row!.extras as unknown[]).filter((e): e is string => typeof e === 'string') : [];
 
-/** The birthday child is the first child on the booking. */
-export const partyRowAgeBand = (row: PartyRow | null | undefined): PartyAgeBand | null => {
-  const first = Array.isArray(row?.children) ? (row!.children as Array<Record<string, unknown>>)[0] : null;
-  return partyAgeBand(String(first?.dateOfBirth ?? '').slice(0, 10), String(row?.event_date ?? '').slice(0, 10));
+const partyFirstChild = (row: PartyRow | null | undefined): Record<string, unknown> | null =>
+  Array.isArray(row?.children) ? (row!.children as Array<Record<string, unknown>>)[0] || null : null;
+
+/** Prefer the band captured when booking; older rows fall back to date-of-birth arithmetic. */
+export const partyRowAgeBand = (row: PartyRow | null | undefined, pricing: PartiesPricing = DEFAULT_PARTIES_PRICING): PartyAgeBand | null => {
+  const first = partyFirstChild(row);
+  const saved = first?.ageBand;
+  if (saved === 'toddler' || saved === 'child' || saved === 'teen') return saved;
+  if (first?.ageTurning !== undefined && first?.ageTurning !== null && first?.ageTurning !== '') {
+    return partyAgeBandFromTurningAge(first.ageTurning, pricing.ageRules);
+  }
+  return partyAgeBand(String(first?.dateOfBirth ?? '').slice(0, 10), String(row?.event_date ?? '').slice(0, 10), pricing.ageRules);
+};
+
+export const partyRowAgeTurning = (row: PartyRow | null | undefined): string => {
+  const first = partyFirstChild(row);
+  if (first?.ageTurning !== undefined && first?.ageTurning !== null && first?.ageTurning !== '') return text(first.ageTurning);
+  return '';
 };
 
 export const partyTimeLabel = (row: PartyRow | null | undefined): string => {
@@ -85,12 +101,14 @@ export const partySummary = (row: PartyRow | null | undefined, pricing: PartiesP
   const total = row?.estimated_total == null || row.estimated_total === '' ? null : Number(row.estimated_total);
   const status = text(row?.status) || 'pending';
   const payment = text(row?.payment_status) || 'unpaid';
-  const band = partyRowAgeBand(row);
+  const band = partyRowAgeBand(row, pricing);
+  const first = partyFirstChild(row);
   const pkg = partyPackage(pricing, row?.package);
   return {
     parentName: text(row?.parent_name) || 'Not provided',
     packageLabel: pkg ? partyPackageLabel(pkg, band) : text(row?.package) || 'Not provided',
-    ageBand: band ? PARTY_AGE_BAND_LABELS[band] : 'Not provided',
+    ageTurning: partyRowAgeTurning(row) || 'Not provided',
+    ageBand: band ? (text(first?.ageBandLabel) || partyAgeBandLabel(band, pricing.ageRules)) : 'Not provided',
     children: row?.children_count == null ? 'Not provided' : String(row.children_count),
     adultsBilled: row?.adults_billed == null ? '0' : String(row.adults_billed),
     time: partyTimeLabel(row),
@@ -108,14 +126,14 @@ export const partySummary = (row: PartyRow | null | undefined, pricing: PartiesP
 const safeSheetText = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
 
 export const PARTY_EXPORT_HEADERS = [
-  'Package', 'Age Band', 'Children', 'Adults Attending', 'Time', 'Extras',
+  'Package', 'Age Turning', 'Age Band', 'Children', 'Adults Attending', 'Time', 'Extras',
   'Estimate', 'Booking Status', 'Payment', 'Quote Number', 'Payment Reference',
 ];
 
 export const partyExportCells = (row: PartyRow | null | undefined): string[] => {
   const s = partySummary(row);
   return [
-    safeSheetText(s.packageLabel), s.ageBand, s.children, s.adultsBilled, s.time, s.extras.map(safeSheetText).join('; '),
+    safeSheetText(s.packageLabel), s.ageTurning, s.ageBand, s.children, s.adultsBilled, s.time, s.extras.map(safeSheetText).join('; '),
     s.estimate, s.status, s.payment, s.quoteNumber, s.reference,
   ];
 };
@@ -125,7 +143,7 @@ export const partyDocument = (row: PartyRow, pricing: PartiesPricing = DEFAULT_P
   const summary = partySummary(row, pricing);
   const venueLabel = locationDisplay(row, 'parties').label;
   const estimate = estimateParty(
-    { venue: row.location, package: row.package, childrenCount: row.children_count, adultsBilled: row.adults_billed, extras: row.extras, ageBand: partyRowAgeBand(row) },
+    { venue: row.location, package: row.package, childrenCount: row.children_count, adultsBilled: row.adults_billed, extras: row.extras, ageBand: partyRowAgeBand(row, pricing) },
     pricing,
   );
   const stored = row.estimated_total == null || row.estimated_total === '' ? null : Number(row.estimated_total);

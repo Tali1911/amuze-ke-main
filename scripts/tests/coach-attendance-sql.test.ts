@@ -64,6 +64,17 @@ test('SQL: roster changes do not fabricate historical absences and stored labels
  expect((await db.query('select * from coach_attendance_entries')).rows).toHaveLength(2);
  }finally{await db.close();}
 });
+test('SQL: an explicitly marked new coach persists on an existing past-date snapshot',async()=>{
+ const db=await setup();try{
+  await save(db,[edits()]);
+  await db.query('select coach_attendance_manage($1,$2::jsonb)',['coach',JSON.stringify({name:'New coach'})]);
+  const added=await db.query<{id:string}>("select id from coach_attendance_roster where name='New coach'");
+  const result=await save(db,[edits(added.rows[0].id,null,'present',[])]);
+  expect(result.rows[0].status).toBe('present');expect(result.rows[0].version).toBe(1);
+  const entries=await db.query<{coach_name:string;status:string}>('select coach_name,status from coach_attendance_entries order by coach_name');
+  expect(entries.rows).toEqual([{coach_name:'Alice',status:'present'},{coach_name:'Brian',status:'unmarked'},{coach_name:'New coach',status:'present'}]);
+ }finally{await db.close();}
+});
 test('SQL: grants permit authenticated reads but block direct writes and public access',async()=>{
  const db=await setup();try{
  await save(db,[edits()]);

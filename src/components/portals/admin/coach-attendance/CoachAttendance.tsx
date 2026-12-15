@@ -10,7 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { coachAttendanceService, attendanceError } from '@/services/coachAttendanceService';
-import { activityTone, coachEditOf, coachBreakdown, coachReportRows, coachSummary, filterCoachDays, kenyaToday, validateCoachEdit, type CoachDay, type CoachEdit, type CoachStatus } from '@/utils/coachAttendance';
+import { activityTone, coachDailyRegister, coachEditOf, coachBreakdown, coachReportRows, coachSummary, filterCoachDays, kenyaToday, validateCoachEdit, type CoachDay, type CoachEdit, type CoachStatus } from '@/utils/coachAttendance';
 import { downloadCoachAttendance } from '@/utils/coachAttendanceExport';
 import { formatLocalDate, parseLocalDate } from '@/utils/dateUtils';
 import { AttendanceEditor, AttendanceHistory, AttendanceSettings, Choice } from './AttendanceDialogs';
@@ -30,12 +30,7 @@ export default function CoachAttendance() {
   const queryKey=['coach-attendance',range.start,range.end];
   const data=useQuery({queryKey,queryFn:()=>coachAttendanceService.load(range.start,range.end),enabled:!!context.data && range.start<=range.end,retry:false});
   const rows=useMemo(()=>data.data||[],[data.data]);
-  const register=useMemo(()=>{
-    const stored=new Map(rows.filter(r=>r.date===day).map(r=>[r.coach_id,r]));
-    const hasSnapshot=stored.size>0;
-    for(const c of context.data?.roster||[]) if(c.is_active&&!stored.has(c.id)&&(day===kenyaToday()||!hasSnapshot)) stored.set(c.id,{id:'',coach_id:c.id,coach_name:c.name,date:day,status:'unmarked',notes:'',assignments:[],version:0,marked_by:null,marked_by_name:null,updated_at:''});
-    return [...stored.values()].sort((a,b)=>a.coach_name.localeCompare(b.coach_name));
-  },[rows,day,context.data]);
+  const register=useMemo(()=>coachDailyRegister(rows,context.data?.roster||[],day),[rows,day,context.data]);
   const visible=filterCoachDays(tab==='daily'?register:rows,{...range,coach,venue,activity}).filter(r=>r.coach_name.toLowerCase().includes(search.toLowerCase()));
   const summary=coachSummary(visible);
   const scope=`${range.start} – ${range.end} | Coach: ${context.data?.roster.find(c=>c.id===coach)?.name||'All'} | Venue: ${context.data?.venues.find(v=>v.id===venue)?.label||'All'} | Activity: ${context.data?.activities.find(a=>a.id===activity)?.label||'All'}${search?` | Search: ${search}`:''}`;

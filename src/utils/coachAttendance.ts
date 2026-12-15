@@ -8,6 +8,13 @@ export interface AttendanceContext { roster: CoachRoster[]; activities: Attendan
 export interface CoachEdit { coach_id: string; status: CoachStatus; notes: string; assignments: CoachAssignment[]; version: number | null }
 export const kenyaToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 export const activityTone = (id: string) => ['bg-primary/10 text-primary border-primary/20', 'bg-secondary/15 text-foreground border-secondary/30', 'bg-accent/15 text-foreground border-accent/30'][Array.from(id).reduce((s, c) => s + c.charCodeAt(0), 0) % 3];
+export function coachDailyRegister(rows: CoachDay[], roster: CoachRoster[], day: string): CoachDay[] {
+  const stored = new Map(rows.filter(r => r.date === day).map(r => [r.coach_id, r]));
+  for (const coach of roster) {
+    if (coach.is_active && !stored.has(coach.id)) stored.set(coach.id, { id: '', coach_id: coach.id, coach_name: coach.name, date: day, status: 'unmarked', notes: '', assignments: [], version: 0, marked_by: null, marked_by_name: null, updated_at: '' });
+  }
+  return [...stored.values()].sort((a, b) => a.coach_name.localeCompare(b.coach_name));
+}
 export function filterCoachDays(rows: CoachDay[], f: AttendanceFilters): CoachDay[] {
   return rows.filter(r => r.date >= f.start && r.date <= f.end && (f.coach === 'all' || r.coach_id === f.coach) &&
     ((f.venue === 'all' && f.activity === 'all') || r.assignments.some(a => (f.venue === 'all' || a.venue_id === f.venue) && (f.activity === 'all' || a.activity_id === f.activity))))

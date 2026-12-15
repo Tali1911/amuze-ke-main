@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import * as XLSX from 'xlsx';
-import { coachSummary, coachEditOf, coachBreakdown, filterCoachDays, validateCoachEdit, kenyaToday, coachReportRows, coachMatrix, type CoachDay, type CoachAssignment } from '../../src/utils/coachAttendance';
+import { coachSummary, coachDailyRegister, coachEditOf, coachBreakdown, filterCoachDays, validateCoachEdit, kenyaToday, coachReportRows, coachMatrix, type CoachDay, type CoachAssignment } from '../../src/utils/coachAttendance';
 import { attendanceWorkbook } from '../../src/utils/coachAttendanceExport';
 const le:CoachAssignment={activity_id:'little-explorers',venue_id:'ngong',activity:'Little Explorers',venue:'Ngong Sanctuary',code:'L.E',detail:''};
 const hs:CoachAssignment={activity_id:'homeschooling',venue_id:'sigiria',activity:'Homeschooling',venue:'Sigiria',code:'HS',detail:''};
@@ -8,6 +8,11 @@ const row=(id:string,status:CoachDay['status'],assignments:CoachAssignment[]=[],
 const rows=[row('a','present',[le,hs]),row('b','absent'),row('c','unmarked')];
 const filters={start:'2026-12-11',end:'2026-12-11',coach:'all',venue:'all',activity:'all'};
 describe('Coach register rules',()=>{
+ test('a newly added active coach appears unmarked on an already-saved past date',()=>{
+  const register=coachDailyRegister(rows,[{id:'a',name:'Alice',profile_id:null,is_active:true},{id:'d',name:'New coach',profile_id:null,is_active:true}], '2026-12-11');
+  expect(register.find(r=>r.coach_id==='d')).toMatchObject({status:'unmarked',id:'',date:'2026-12-11'});
+  expect(register.find(r=>r.coach_id==='a')).toBe(rows[0]);
+ });
  test('several activities per coach per day count once for presence',()=>{expect(coachSummary(rows)).toEqual({present:1,absent:1,unmarked:1,assignments:2});});
  test('one coach at two venues appears in both without inflating the global total',()=>{expect(coachBreakdown(rows,'venue').map(g=>g.present)).toEqual([1,1]);expect(coachSummary(rows).present).toBe(1);});
  test('absence is explicit and an unmarked entry is not absent',()=>{expect(coachSummary([rows[2]]).absent).toBe(0);expect(coachSummary([rows[2]]).unmarked).toBe(1);});
@@ -25,3 +30,8 @@ describe('Coach register rules',()=>{
 });
 
 test("editing under a venue filter preserves assignments at other venues",()=>{const filtered=filterCoachDays(rows,{...filters,venue:"sigiria"})[0];expect(filtered.assignments).toHaveLength(1);expect(coachEditOf(filtered,rows).assignments).toEqual([le,hs]);});
+test('new past-date rows save without a version while existing rows keep stale-save protection',()=>{
+ const register=coachDailyRegister(rows,[{id:'a',name:'Alice',profile_id:null,is_active:true},{id:'d',name:'New coach',profile_id:null,is_active:true}],'2026-12-11');
+ expect(coachEditOf(register.find(r=>r.coach_id==='d')!,register).version).toBeNull();
+ expect(coachEditOf(register.find(r=>r.coach_id==='a')!,register).version).toBe(1);
+});

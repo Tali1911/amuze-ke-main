@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { TAMASHA_CAMP_TYPE, tamashaDayLabel } from '@/utils/weekendTamasha';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ import { getChildBookedDates, isChildBookedOnDate } from '@/utils/registrationDa
 import { Search, CheckCircle, XCircle, Clock, QrCode, Calendar, Users, CalendarDays, Mail, Download, FileText, CameraOff } from 'lucide-react';
 import { campRegistrationService } from '@/services/campRegistrationService';
 import { attendanceService } from '@/services/attendanceService';
+import { mergeAttendanceRead } from '@/utils/attendanceReadMerge';
 import { qrCodeService } from '@/services/qrCodeService';
 import { CampRegistration, CampChild } from '@/types/campRegistration';
 import { toast } from 'sonner';
@@ -31,8 +32,10 @@ import { QRCheckInPaymentDialog, type QRCheckInResult } from '@/components/atten
 import { format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { displayLocation } from '@/lib/locationDisplay';
+import { useCheckInCooldown } from '@/hooks/useCheckInCooldown';
 import { useRegistrationLoadProgress } from '@/hooks/useRegistrationLoadProgress';
 import { RegistrationLoadStatus } from './RegistrationLoadStatus';
+import { RECENT_BOOKING_MONTHS, recentBookingsStart } from '@/utils/registrationWindow';
 import { AllergyCell, MediaConsentCell, isPhotoOptedOut, mediaConsentLabel } from './HealthConsentCells';
 
 /** Session shown on the register; Weekend Tamasha lists the activities booked for the day. */
@@ -49,6 +52,8 @@ interface ExpectedChild {
 
 export const AttendanceMarkingTab: React.FC = () => {
   const { user } = useSupabaseAuth();
+  const busyRows = useRef(new Set<string>());
+  const attendanceWrites = useRef(new Map<string, number>());
   const [searchTerm, setSearchTerm] = useState('');
   const [campTypeFilter, setCampTypeFilter] = useState<string>('all');
   const [locationFilter, setLocationFilter] = useState<string>('all');
@@ -56,6 +61,9 @@ export const AttendanceMarkingTab: React.FC = () => {
   const [registrations, setRegistrations] = useState<CampRegistration[]>([]);
   const [loading, setLoading] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
+  const [includeOlder, setIncludeOlder] = useState(false);
+  // Bookings brought in by a QR scan stay listed across refreshes.
+  const extraRows = useRef(new Map<string, CampRegistration>());
   const { progress, begin } = useRegistrationLoadProgress();
   const [attendanceStatus, setAttendanceStatus] = useState<Record<string, any>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -66,7 +74,7 @@ export const AttendanceMarkingTab: React.FC = () => {
   const [pendingCheckout, setPendingCheckout] = useState<{ attendanceId: string; childName: string; registrationId: string } | null>(null);
   // Timestamp per row of last check-in — used to block accidental immediate
   // checkout (touch/tap click-through) right after a check-in.
-  const [recentCheckIns, setRecentCheckIns] = useState<Record<string, number>>({});
+  const [recentCheckIns, setRecentCheckIns] = useCheckInCooldown(4000);
   // Guards the AlertDialog action button from receiving a stray click that
   // "falls through" from the trigger during Radix's open animation.
   const [confirmReady, setConfirmReady] = useState(false);
@@ -101,16 +109,40 @@ export const AttendanceMarkingTab: React.FC = () => {
         statusMap[key] = record;
       }
     }
+    for (const reg of regs) {
+      for (const child of reg.children) {
+        const key = `${reg.id}-${child.childName}-${date}`;
+        if (!Object.prototype.hasOwnProperty.call(statusMap, key)) statusMap[key] = null;
+      }
+    }
     return statusMap;
   }, []);
 
   const loadRegistrations = useCallback(async () => {
     const request = begin();
     let attendanceComplete = false;
+    const versionsAtRead = new Map(attendanceWrites.current);
     try {
-      if (!initialLoaded) setLoading(true);
       const filters: any = {};
       if (campTypeFilter !== 'all') filters.campType = campTypeFilter;
+      // Recent bookings only, counted back from the day being marked.
+      if (!includeOlder) filters.startDate = recentBookingsStart(selectedDate);
+      const withExtras = (rows: CampRegistration[]) => {
+        const active = rows.filter(r => r.status === 'active');
+        const ids = new Set(active.map(r => r.id));
+        return [...active, ...Array.from(extraRows.current.values()).filter(r => !ids.has(r.id))];
+      };
+
+      // Rows from the last complete load show at once; the refresh replaces them.
+      const shown = campRegistrationService.getLoadedRegistrations(filters);
+      if (shown?.length) {
+        const rows = withExtras(shown);
+        setRegistrations(rows);
+        setLoading(false);
+        loadAttendanceBatch(rows, selectedDate).then(status => {
+          if (request.isCurrent() && !attendanceComplete) setAttendanceStatus(prev => mergeAttendanceRead(status, prev, versionsAtRead, attendanceWrites.current));
+        }).catch(() => {});
+      } else if (!initialLoaded) setLoading(true);
 
       // Retry once on transient failure (network/concurrent load spikes)
       let allRegs: CampRegistration[] = [];
@@ -121,10 +153,11 @@ export const AttendanceMarkingTab: React.FC = () => {
             onBatch: (soFar) => {
               if (!request.isCurrent()) return;
               request.update(soFar.length);
-              const partial = soFar.filter(r => r.status === 'active');
+              if (shown?.length) return;
+              const partial = withExtras(soFar);
               setRegistrations(partial);
               loadAttendanceBatch(partial, selectedDate).then(status => {
-                if (request.isCurrent() && !attendanceComplete) setAttendanceStatus(status);
+                if (request.isCurrent() && !attendanceComplete) setAttendanceStatus(prev => mergeAttendanceRead(status, prev, versionsAtRead, attendanceWrites.current));
               }).catch(() => {});
               setLoading(false);
             },
@@ -139,14 +172,14 @@ export const AttendanceMarkingTab: React.FC = () => {
       if (lastErr) throw lastErr;
       if (!request.isCurrent()) return;
 
-      const activeRegs = allRegs.filter(r => r.status === 'active');
+      const activeRegs = withExtras(allRegs);
       setRegistrations(activeRegs);
 
       // Batch load attendance instead of N+1 queries
       const statusMap = await loadAttendanceBatch(activeRegs, selectedDate);
       if (!request.isCurrent()) return;
       attendanceComplete = true;
-      setAttendanceStatus(statusMap);
+      setAttendanceStatus(prev => mergeAttendanceRead(statusMap, prev, versionsAtRead, attendanceWrites.current));
       request.complete(allRegs.length);
     } catch (error: any) {
       if (!request.isCurrent()) return;
@@ -163,11 +196,11 @@ export const AttendanceMarkingTab: React.FC = () => {
         setInitialLoaded(true);
       }
     }
-  }, [campTypeFilter, selectedDate, initialLoaded, loadAttendanceBatch, begin]);
+  }, [campTypeFilter, selectedDate, includeOlder, initialLoaded, loadAttendanceBatch, begin]);
 
   useEffect(() => {
     loadRegistrations();
-  }, [campTypeFilter, selectedDate]);
+  }, [campTypeFilter, selectedDate, includeOlder]);
 
   useEffect(() => {
     if (!confirmCheckoutOpen) {
@@ -255,56 +288,57 @@ export const AttendanceMarkingTab: React.FC = () => {
       toast.error('You must be logged in');
       return;
     }
+    const key = `${registrationId}-${childName}-${selectedDate}`;
+    if (busyRows.current.has(key)) return;
+    busyRows.current.add(key);
+    attendanceWrites.current.set(key, (attendanceWrites.current.get(key) || 0) + 1);
+    const previous = attendanceStatus[key];
     try {
-      const key = `${registrationId}-${childName}-${selectedDate}`;
       setAttendanceStatus(prev => ({
         ...prev,
         [key]: { id: 'temp', check_in_time: new Date().toISOString(), check_out_time: null }
       }));
-
-      await attendanceService.checkInForDate(registrationId, childName, user.id, selectedDate, undefined, sendEmailNotifications);
+      const attendance = await attendanceService.checkInForDate(registrationId, childName, user.id, selectedDate, undefined, sendEmailNotifications);
+      setAttendanceStatus(prev => ({ ...prev, [key]: attendance }));
+      setRecentCheckIns(prev => ({ ...prev, [key]: Date.now() }));
       let message = `${childName} checked in successfully for ${format(parseISO(selectedDate), 'MMM d, yyyy')}`;
       if (sendEmailNotifications) message += ' (notification sent)';
       toast.success(message);
-
-      const attendance = await attendanceService.hasCheckedInOnDate(registrationId, childName, selectedDate);
-      setAttendanceStatus(prev => ({ ...prev, [key]: attendance }));
-      // Start cooldown so an accidental follow-up tap can't trigger checkout.
-      setRecentCheckIns(prev => ({ ...prev, [key]: Date.now() }));
     } catch (error) {
       console.error('Error checking in:', error);
       toast.error('Failed to check in');
-      const key = `${registrationId}-${childName}-${selectedDate}`;
-      setAttendanceStatus(prev => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
+      setAttendanceStatus(prev => ({ ...prev, [key]: previous }));
+    } finally {
+      attendanceWrites.current.set(key, (attendanceWrites.current.get(key) || 0) + 1);
+      busyRows.current.delete(key);
     }
   };
 
   const handleCheckOut = async () => {
     if (!pendingCheckout) return;
     const { attendanceId, childName, registrationId } = pendingCheckout;
+    const key = `${registrationId}-${childName}-${selectedDate}`;
+    if (busyRows.current.has(key) || attendanceId === 'temp') return;
+    busyRows.current.add(key);
+    attendanceWrites.current.set(key, (attendanceWrites.current.get(key) || 0) + 1);
+    const previous = attendanceStatus[key];
     try {
-      const key = `${registrationId}-${childName}-${selectedDate}`;
       setAttendanceStatus(prev => ({
         ...prev,
         [key]: { ...prev[key], check_out_time: new Date().toISOString() }
       }));
-
-      await attendanceService.checkOut(attendanceId, undefined, sendEmailNotifications, registrationId, childName);
+      const attendance = await attendanceService.checkOut(attendanceId, undefined, sendEmailNotifications, registrationId, childName);
+      setAttendanceStatus(prev => ({ ...prev, [key]: attendance }));
       let message = `${childName} checked out successfully`;
       if (sendEmailNotifications) message += ' (notification sent)';
       toast.success(message);
-
-      const attendance = await attendanceService.hasCheckedInOnDate(registrationId, childName, selectedDate);
-      setAttendanceStatus(prev => ({ ...prev, [key]: attendance }));
     } catch (error) {
       console.error('Error checking out:', error);
       toast.error('Failed to check out');
-      loadRegistrations();
+      setAttendanceStatus(prev => ({ ...prev, [key]: previous }));
     } finally {
+      attendanceWrites.current.set(key, (attendanceWrites.current.get(key) || 0) + 1);
+      busyRows.current.delete(key);
       setPendingCheckout(null);
       setConfirmCheckoutOpen(false);
     }
@@ -335,12 +369,27 @@ export const AttendanceMarkingTab: React.FC = () => {
       let checkedInCount = 0, alreadyCheckedInCount = 0, notExpectedCount = 0;
       for (const child of registration.children) {
         if (!isChildBookedOnDate(child, selectedDate)) { notExpectedCount++; continue; }
-        const hasCheckedIn = await attendanceService.hasCheckedInOnDate(registration.id!, child.childName, selectedDate);
-        if (!hasCheckedIn) {
-          await attendanceService.checkInForDate(registration.id!, child.childName, user.id, selectedDate);
-          checkedInCount++;
-        } else { alreadyCheckedInCount++; }
+        const key = `${registration.id}-${child.childName}-${selectedDate}`;
+        if (busyRows.current.has(key)) continue;
+        busyRows.current.add(key);
+    attendanceWrites.current.set(key, (attendanceWrites.current.get(key) || 0) + 1);
+        try {
+          const known = Object.prototype.hasOwnProperty.call(attendanceStatus, key);
+          const hasCheckedIn = known ? attendanceStatus[key]
+            : await attendanceService.hasCheckedInOnDate(registration.id!, child.childName, selectedDate);
+          const attendance = hasCheckedIn || await attendanceService.checkInForDate(registration.id!, child.childName, user.id, selectedDate);
+          setAttendanceStatus(prev => ({ ...prev, [key]: attendance }));
+          if (!hasCheckedIn) {
+            checkedInCount++;
+            setRecentCheckIns(prev => ({ ...prev, [key]: Date.now() }));
+          } else { alreadyCheckedInCount++; }
+        } finally {
+          attendanceWrites.current.set(key, (attendanceWrites.current.get(key) || 0) + 1);
+      busyRows.current.delete(key);
+        }
       }
+      if (registration.id && !registrations.some(reg => reg.id === registration.id)) extraRows.current.set(registration.id, registration);
+      setRegistrations(prev => prev.some(reg => reg.id === registration.id) ? prev : [...prev, registration]);
       setScannerOpen(false);
       setQRResult({ registration, message: [
         `${checkedInCount} checked in`,
@@ -353,13 +402,6 @@ export const AttendanceMarkingTab: React.FC = () => {
         if (alreadyCheckedInCount > 0) message += ` (${alreadyCheckedInCount} already in)`;
         if (notExpectedCount > 0) message += ` (${notExpectedCount} not registered for today)`;
         toast.success(message);
-        const statusUpdates: Record<string, any> = {};
-        for (const child of registration.children) {
-          const key = `${registration.id}-${child.childName}-${selectedDate}`;
-          const attendance = await attendanceService.hasCheckedInOnDate(registration.id!, child.childName, selectedDate);
-          statusUpdates[key] = attendance;
-        }
-        setAttendanceStatus(prev => ({ ...prev, ...statusUpdates }));
       } else if (alreadyCheckedInCount > 0) {
         toast.info('All expected children are already checked in');
       } else if (notExpectedCount > 0) {
@@ -535,7 +577,7 @@ export const AttendanceMarkingTab: React.FC = () => {
                   const checkedOut = attendance?.check_out_time;
                   const lastCheckInAt = recentCheckIns[key] || 0;
                   const cooldownRemaining = Math.max(0, CHECKIN_COOLDOWN_MS - (Date.now() - lastCheckInAt));
-                  const checkoutLocked = cooldownRemaining > 0;
+                  const checkoutLocked = attendance?.id === 'temp' || cooldownRemaining > 0;
 
                   return (
                     <TableRow key={`${key}-${idx}`}>
@@ -627,7 +669,12 @@ export const AttendanceMarkingTab: React.FC = () => {
                       </TableCell>
                       <TableCell>
                         {!checkedIn ? (
-                          <Button size="sm" onClick={() => handleCheckIn(item.registration.id!, item.child.childName)}>
+                          <Button
+                            size="sm"
+                            disabled={attendance === undefined}
+                            title={attendance === undefined ? 'Checking attendance for this day…' : undefined}
+                            onClick={() => handleCheckIn(item.registration.id!, item.child.childName)}
+                          >
                             Check In
                           </Button>
                         ) : !checkedOut ? (
@@ -657,7 +704,11 @@ export const AttendanceMarkingTab: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <RegistrationLoadStatus progress={progress} />
+      <RegistrationLoadStatus
+        progress={progress}
+        recentMonths={includeOlder ? undefined : RECENT_BOOKING_MONTHS}
+        onLoadOlder={() => setIncludeOlder(true)}
+      />
       {/* Header with stats */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card>

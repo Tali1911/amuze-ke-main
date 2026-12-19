@@ -1,7 +1,12 @@
 import { CheckCircle, Loader2, AlertCircle } from 'lucide-react';
 import type { RegistrationLoadProgress } from '@/hooks/useRegistrationLoadProgress';
 
-export function RegistrationLoadStatus({ progress }: { progress: RegistrationLoadProgress }) {
+export function RegistrationLoadStatus({ progress, recentMonths, onLoadOlder }: {
+  progress: RegistrationLoadProgress;
+  /** Set while only recent bookings are loaded. */
+  recentMonths?: number;
+  onLoadOlder?: () => void;
+}) {
   const { loaded, status } = progress;
   const Icon = status === 'complete' ? CheckCircle : status === 'error' ? AlertCircle : Loader2;
   return (
@@ -16,6 +21,16 @@ export function RegistrationLoadStatus({ progress }: { progress: RegistrationLoa
               ? 'Loading incomplete — totals and filters may be partial. Retry to finish.'
               : 'Loading more records — totals and filters are partial until complete.'}
         </span>
+        {recentMonths && (
+          <span className="block text-xs">
+            Showing bookings made in the last {recentMonths} months. Search finds older ones.{' '}
+            {onLoadOlder && (
+              <button type="button" onClick={onLoadOlder} className="font-medium text-primary underline underline-offset-2">
+                Load older bookings
+              </button>
+            )}
+          </span>
+        )}
       </div>
     </div>
   );

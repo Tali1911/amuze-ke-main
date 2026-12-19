@@ -1,4 +1,5 @@
-import { getCachedList, invalidateCacheOnWrites } from './registrationCache';
+import { getCachedList, hasFreshList, invalidateCacheOnWrites, peekCachedList, resetRegistrationListCache } from './registrationCache';
+import { bookedSince } from '@/utils/registrationWindow';
 import { supabase } from '@/integrations/supabase/client';
 import { CampRegistration, CampChild } from '@/types/campRegistration';
 import { Tables } from '@/integrations/supabase/types';
@@ -58,6 +59,9 @@ const chunk = <T,>(arr: T[], size: number): T[][] => {
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
 };
+
+type RegistrationListFilters = { campType?: string; paymentStatus?: string; startDate?: string; endDate?: string };
+const registrationListKey = (filters?: RegistrationListFilters) => `camp:${JSON.stringify(filters || {})}`;
 
 const withResolvedPaymentStatuses = async (registrations: CampRegistration[]): Promise<CampRegistration[]> => {
   const ids = registrations.map((reg) => reg.id).filter(Boolean) as string[];
@@ -247,12 +251,29 @@ export const campRegistrationService = {
     paymentStatus?: string;
     startDate?: string;
     endDate?: string;
-  }, options?: { fresh?: boolean; onBatch?: (soFar: CampRegistration[]) => void }) {
-    return getCachedList(
-      `camp:${JSON.stringify(filters || {})}`,
+  }, options?: { fresh?: boolean; onBatch?: (soFar: CampRegistration[]) => void }): Promise<CampRegistration[]> {
+    // A complete list that is already fresh also answers a "recent bookings" request.
+    if (filters?.startDate && !options?.fresh) {
+      const { startDate, ...rest } = filters;
+      if (!hasFreshList(registrationListKey(filters)) && hasFreshList(registrationListKey(rest))) {
+        const everything = await campRegistrationService.getAllRegistrations(rest);
+        return bookedSince(everything, startDate);
+      }
+    }
+    return getCachedList<CampRegistration[]>(
+      registrationListKey(filters),
       () => campRegistrationService._fetchAllRegistrations(filters, options?.onBatch),
       options?.fresh,
     );
+  },
+
+  /** The last complete list for these filters, for instant display while a refresh runs. */
+  getLoadedRegistrations(filters?: RegistrationListFilters): CampRegistration[] | undefined {
+    const own = peekCachedList<CampRegistration[]>(registrationListKey(filters));
+    if (own || !filters?.startDate) return own;
+    const { startDate, ...rest } = filters;
+    const everything = peekCachedList<CampRegistration[]>(registrationListKey(rest));
+    return everything ? bookedSince(everything, startDate) : undefined;
   },
 
   async _fetchAllRegistrations(filters?: {
@@ -712,3 +733,8 @@ export const campRegistrationService = {
 };
 
 invalidateCacheOnWrites(campRegistrationService as Record<string, any>);
+
+// Another person signing in on the same device must never see the previous list.
+(supabase as any).auth?.onAuthStateChange?.((event: string) => {
+  if (event === 'SIGNED_OUT') resetRegistrationListCache();
+});

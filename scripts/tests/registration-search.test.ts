@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { matchesRegistrationSearch, searchRegistrationPages } from '../../src/utils/registrationSearch';
+import { filterLoadedRegistrations, matchesRegistrationSearch, searchRegistrationPages } from '../../src/utils/registrationSearch';
 
 const booking = {
   id: 'booking-1', registration_number: 'CR-MRU9ZHXA-47SIFP', parent_name: 'Grace',
@@ -43,4 +43,16 @@ test('finds older matching children beyond the first batch and row cap, hydratin
 test('failed pages reject instead of returning a supposedly complete partial search', async () => {
   await expect(searchRegistrationPages('Hanad', async () => { throw new Error('Access denied'); }, async rows => rows))
     .rejects.toThrow('Access denied');
+});
+
+test('filters loaded clients instantly by every identity field and either child, without changing the list', () => {
+  const unrelated = { ...booking, id: 'other', registration_number: 'OTHER', parent_name: 'Other',
+    email: 'other@example.net', phone: '0799999999', children: [{ childName: 'Other child' }] };
+  const loaded = [booking, unrelated];
+  for (const term of ['MRU9ZHXA', 'Grace', 'grace@example.com', '071234', 'Hanad', 'BILAN']) {
+    expect(filterLoadedRegistrations(loaded, term).map(row => row.id)).toEqual(['booking-1']);
+  }
+  expect(filterLoadedRegistrations(loaded, 'not found')).toEqual([]);
+  expect(filterLoadedRegistrations(loaded, '  ')).toBe(loaded);
+  expect(loaded).toEqual([booking, unrelated]);
 });

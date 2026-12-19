@@ -1,4 +1,3 @@
-import { invalidateCacheOnWrites } from './registrationCache';
 import { supabase } from '@/integrations/supabase/client';
 
 export interface AccountsActionItem {
@@ -284,4 +283,4 @@ export const accountsActionService = {
   },
 };
 
-invalidateCacheOnWrites(accountsActionService as Record<string, any>);
+// Collection writes do not change registrations; financial ledgers refresh separately.

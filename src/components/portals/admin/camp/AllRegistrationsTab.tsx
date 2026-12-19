@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -28,6 +28,8 @@ import { useRegistrationLoadProgress } from '@/hooks/useRegistrationLoadProgress
 import { RegistrationLoadStatus } from './RegistrationLoadStatus';
 import { AllergyCell, MediaConsentCell } from './HealthConsentCells';
 
+import { filterLoadedRegistrations } from '@/utils/registrationSearch';
+
 type DocType = 'quotation' | 'invoice' | 'paid';
 const deriveDocType = (reg: CampRegistration): DocType => {
   if (reg.billing_doc_type) return reg.billing_doc_type;
@@ -41,6 +43,8 @@ export const AllRegistrationsTab: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const { progress, begin } = useRegistrationLoadProgress();
   const [searchTerm, setSearchTerm] = useState('');
+  const searchSequence = useRef(0);
+  const visibleRegistrations = useMemo(() => filterLoadedRegistrations(registrations, searchTerm), [registrations, searchTerm]);
   const [campTypeFilter, setCampTypeFilter] = useState<string>('all');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [registrationTypeFilter, setRegistrationTypeFilter] = useState<string>('all');
@@ -64,9 +68,9 @@ export const AllRegistrationsTab: React.FC = () => {
   const loadRegistrations = async () => {
     const request = begin();
     try {
-      setLoading(true);
       const filters: any = {};
       if (campTypeFilter !== 'all') filters.campType = campTypeFilter;
+      setLoading(!campRegistrationService.getLoadedRegistrations({ ...filters, ...(paymentFilter !== 'all' ? { paymentStatus: paymentFilter } : {}) })?.length);
       if (paymentFilter !== 'all') filters.paymentStatus = paymentFilter;
 
       // IMPORTANT: We always do the date filter client-side using
@@ -105,10 +109,17 @@ export const AllRegistrationsTab: React.FC = () => {
 
       // Show the newest registrations as soon as the first batch arrives;
       // the rest stream in behind it.
+      // Rows from the last complete load show at once; the refresh replaces them.
+      const shown = campRegistrationService.getLoadedRegistrations(filters);
+      if (shown?.length) {
+        setRegistrations(applyFilters(shown));
+        setLoading(false);
+      }
       const loaded = await campRegistrationService.getAllRegistrations(filters, {
         onBatch: (soFar) => {
           if (!request.isCurrent()) return;
           request.update(soFar.length);
+          if (shown?.length) return;
           setRegistrations(applyFilters(soFar));
           setLoading(false);
         },
@@ -142,30 +153,19 @@ export const AllRegistrationsTab: React.FC = () => {
   }, [campTypeFilter, paymentFilter, registrationTypeFilter, locationFilter, docTypeFilter, dateFrom, dateTo]);
 
   const handleSearch = async () => {
-    if (!searchTerm.trim()) {
-      loadRegistrations();
-      return;
-    }
-
-    const request = begin();
+    if (!searchTerm.trim()) return;
+    const sequence = ++searchSequence.current;
     try {
-      setLoading(true);
-      const data = await campRegistrationService.searchRegistrations(searchTerm, matches => {
-        if (!request.isCurrent()) return;
-        request.update(matches.length);
-        setRegistrations(matches);
-        setLoading(false);
-      });
-      if (!request.isCurrent()) return;
-      request.complete(data.length);
-      setRegistrations(data);
+      const mergeMatches = (matches: CampRegistration[]) => {
+        if (sequence !== searchSequence.current) return;
+        setRegistrations(prev => Array.from(new Map([...prev, ...matches].map(reg => [reg.id, reg])).values()));
+      };
+      const data = await campRegistrationService.searchRegistrations(searchTerm, mergeMatches);
+      mergeMatches(data);
     } catch (error) {
-      if (!request.isCurrent()) return;
-      request.fail();
+      if (sequence !== searchSequence.current) return;
       console.error('Error searching:', error);
       toast.error('Search failed');
-    } finally {
-      if (request.isCurrent()) setLoading(false);
     }
   };
 
@@ -201,7 +201,7 @@ export const AllRegistrationsTab: React.FC = () => {
       setSelectedIds(new Set());
       setSelectAll(false);
     } else {
-      const allIds = new Set(registrations.map(reg => reg.id!));
+      const allIds = new Set(visibleRegistrations.map(reg => reg.id!));
       setSelectedIds(allIds);
       setSelectAll(true);
     }
@@ -215,11 +215,11 @@ export const AllRegistrationsTab: React.FC = () => {
       newSelected.add(id);
     }
     setSelectedIds(newSelected);
-    setSelectAll(newSelected.size === registrations.length);
+    setSelectAll(newSelected.size === visibleRegistrations.length);
   };
 
   const getSelectedRegistrations = () => {
-    return registrations.filter(reg => selectedIds.has(reg.id!));
+    return visibleRegistrations.filter(reg => selectedIds.has(reg.id!));
   };
 
   // Bulk actions
@@ -311,25 +311,25 @@ export const AllRegistrationsTab: React.FC = () => {
 
   // Export handlers
   const handleExportCSV = () => {
-    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : registrations;
+    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : visibleRegistrations;
     exportService.exportToCSV(dataToExport, `registrations-${format(new Date(), 'yyyy-MM-dd')}.csv`);
     toast.success(`Exported ${dataToExport.length} registrations to CSV`);
   };
 
   const handleExportPDF = () => {
-    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : registrations;
+    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : visibleRegistrations;
     exportService.exportToPDF(dataToExport, `registrations-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
     toast.success(`Exported ${dataToExport.length} registrations to PDF`);
   };
 
   const handleExportDetailedPDF = () => {
-    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : registrations;
+    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : visibleRegistrations;
     exportService.exportDetailedPDF(dataToExport, `detailed-registrations-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
     toast.success(`Exported detailed registrations to PDF`);
   };
 
   const handleExportQRCodes = async () => {
-    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : registrations;
+    const dataToExport = selectedIds.size > 0 ? getSelectedRegistrations() : visibleRegistrations;
     toast.info('Generating QR codes... This may take a moment.');
     await exportService.exportQRCodes(dataToExport, `qr-codes-${format(new Date(), 'yyyy-MM-dd')}.zip`);
     toast.success(`Exported ${dataToExport.length} QR codes`);
@@ -358,7 +358,7 @@ export const AllRegistrationsTab: React.FC = () => {
       <Card>
         <CardHeader className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <CardTitle className="text-lg sm:text-xl">All Registrations ({registrations.length})</CardTitle>
+            <CardTitle className="text-lg sm:text-xl">All Registrations ({visibleRegistrations.length})</CardTitle>
             <div className="flex flex-wrap gap-2">
               <Button variant="default" size="sm" onClick={() => setCustomExportOpen(true)} className="text-xs sm:text-sm">
                 <Settings2 className="h-3 w-3 sm:h-4 sm:w-4 sm:mr-2" />
@@ -388,13 +388,19 @@ export const AllRegistrationsTab: React.FC = () => {
           <div className="flex flex-col gap-3">
             <div className="flex gap-2">
               <Input
+                aria-label="Search child, parent, contact or booking..."
                 placeholder="Search child, parent, contact or booking..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  ++searchSequence.current;
+                  setSearchTerm(e.target.value);
+                  setSelectedIds(new Set());
+                  setSelectAll(false);
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                 className="text-sm"
               />
-              <Button onClick={handleSearch} size="sm">
+              <Button onClick={handleSearch} size="sm" aria-label="Search all registrations">
                 <Search className="h-4 w-4" />
               </Button>
             </div>
@@ -590,7 +596,7 @@ export const AllRegistrationsTab: React.FC = () => {
 
           {loading ? (
             <div className="text-center py-8">Loading registrations...</div>
-          ) : registrations.length === 0 ? (
+          ) : visibleRegistrations.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">No registrations found</div>
           ) : (
             <div className="overflow-x-auto -mx-3 sm:mx-0">
@@ -619,7 +625,7 @@ export const AllRegistrationsTab: React.FC = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {registrations.map((reg) => (
+                  {visibleRegistrations.map((reg) => (
                     <TableRow key={reg.id}>
                       <TableCell className="px-2">
                         <Checkbox
@@ -689,7 +695,7 @@ export const AllRegistrationsTab: React.FC = () => {
       <CustomExportDialog
         open={customExportOpen}
         onOpenChange={setCustomExportOpen}
-        registrations={selectedIds.size > 0 ? getSelectedRegistrations() : registrations}
+        registrations={selectedIds.size > 0 ? getSelectedRegistrations() : visibleRegistrations}
       />
     </>
   );

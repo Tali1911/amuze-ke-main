@@ -15,6 +15,10 @@ export const matchesRegistrationSearch = (registration: SearchableRegistration, 
     .some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(query));
 };
 
+/** Filter the loaded list without querying or discarding its unfiltered records. */
+export const filterLoadedRegistrations = <T extends SearchableRegistration>(rows: T[], term: string): T[] =>
+  term.trim() ? rows.filter(row => matchesRegistrationSearch(row, term)) : rows;
+
 // Scan lightweight identity pages; hydrate/payment-resolve only matching bookings.
 export async function searchRegistrationPages<T extends SearchableRegistration, R>(
   term: string,

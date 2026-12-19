@@ -1,6 +1,5 @@
-import { invalidateCacheOnWrites } from './registrationCache';
 import { supabase } from '@/integrations/supabase/client';
-import { CampAttendance, AttendanceRecord } from '@/types/campRegistration';
+import { CampAttendance } from '@/types/campRegistration';
 
 interface RegistrationDetails {
   parent_name: string;
@@ -105,7 +104,7 @@ export const attendanceService = {
     if (error) throw error;
 
     // Promote quotation → invoice (idempotent client fallback for DB trigger)
-    await promoteRegistrationToInvoiceIfNeeded(registrationId);
+    void promoteRegistrationToInvoiceIfNeeded(registrationId);
 
     // Optionally send notification
     if (sendNotification) {
@@ -131,7 +130,7 @@ export const attendanceService = {
 
     if (error) throw error;
 
-    await promoteRegistrationToInvoiceIfNeeded(registrationId);
+    void promoteRegistrationToInvoiceIfNeeded(registrationId);
 
     if (sendNotification) {
       sendAttendanceNotification(registrationId, childName, 'check-in', notes);
@@ -257,4 +256,4 @@ export const attendanceService = {
   },
 };
 
-invalidateCacheOnWrites(attendanceService as Record<string, any>);
+// Attendance rows are patched locally; they do not invalidate the registration list.
